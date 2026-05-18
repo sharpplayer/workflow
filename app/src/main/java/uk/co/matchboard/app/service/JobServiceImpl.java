@@ -37,6 +37,7 @@ import uk.co.matchboard.app.model.job.CreateSchedule;
 import uk.co.matchboard.app.model.job.Job;
 import uk.co.matchboard.app.model.job.JobActivityViews;
 import uk.co.matchboard.app.model.job.JobPartParam;
+import uk.co.matchboard.app.model.job.JobPartPhase;
 import uk.co.matchboard.app.model.job.JobStatus;
 import uk.co.matchboard.app.model.job.JobViews;
 import uk.co.matchboard.app.model.job.JobWithOnePart;
@@ -436,8 +437,42 @@ public class JobServiceImpl implements JobService {
 
     @Override
     public OptionalResult<JobWithOnePart> createPallet(int jobId, int jobPartId, String pallet) {
-        return databaseService.createPallet(jobId, pallet, this::evaluator)
-                .flatMapOptional(_ -> databaseService.getJobWithOnePart(jobId, jobPartId, null, null));
+        return databaseService.getJobWithOnePart(jobId, jobPartId, null, null)
+                .flatMap(existingJob -> {
+                    Integer activePhaseId = existingJob.part().phases().stream()
+                            .filter(phase -> isPhaseStarted(JobStatus.fromCode(phase.status())))
+                            .map(JobPartPhase::phaseId)
+                            .findFirst()
+                            .orElse(existingJob.activePhase());
+
+                    return databaseService.createPallet(jobId, pallet, this::evaluator)
+                            .flatMapOptional(_ -> databaseService.getJobWithOnePart(
+                                    jobId,
+                                    jobPartId,
+                                    null,
+                                    activePhaseId
+                            ));
+                });
+    }
+
+    @Override
+    public OptionalResult<JobWithOnePart> deletePallet(int jobId, int jobPartId, String pallet) {
+        return databaseService.getJobWithOnePart(jobId, jobPartId, null, null)
+                .flatMap(existingJob -> {
+                    Integer activePhaseId = existingJob.part().phases().stream()
+                            .filter(phase -> isPhaseStarted(JobStatus.fromCode(phase.status())))
+                            .map(JobPartPhase::phaseId)
+                            .findFirst()
+                            .orElse(existingJob.activePhase());
+
+                    return databaseService.deletePallet(jobId, pallet)
+                            .flatMapOptional(_ -> databaseService.getJobWithOnePart(
+                                    jobId,
+                                    jobPartId,
+                                    null,
+                                    activePhaseId
+                            ));
+                });
     }
 
     @Override
@@ -515,7 +550,7 @@ public class JobServiceImpl implements JobService {
 
     public Result<Boolean> validateCanSign(List<JobPartParam> params, String role) {
         if (params == null || params.isEmpty()) {
-            throw new IllegalStateException("No params found");
+            return Result.failure(new IllegalStateException("No params found"));
         }
 
         int firstEmptyRoleIndex = -1;

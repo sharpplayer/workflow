@@ -93,8 +93,8 @@ import { FormsModule } from '@angular/forms';
     }
 
     .secondary {
-      background: #e5e7eb;
-      color: #1f2933;
+      background: #4a90e2;
+      color: #fff;
     }
 
     button:hover {

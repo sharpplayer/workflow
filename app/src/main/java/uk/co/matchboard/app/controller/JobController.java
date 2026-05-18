@@ -2,6 +2,7 @@ package uk.co.matchboard.app.controller;
 
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -132,6 +133,14 @@ public class JobController {
     public ResponseEntity<?> createPallet(@PathVariable int jobId, @PathVariable int jobPartId,
             @PathVariable String pallet) {
         return jobService.createPallet(jobId, jobPartId, pallet)
+                .fold(ResponseEntity::ok, ExceptionHandler::toResponse,
+                        () -> ResponseEntity.noContent().build());
+    }
+
+    @DeleteMapping("/jobs/{jobId}/part/{jobPartId}/pallet/{pallet}")
+    public ResponseEntity<?> deletePallet(@PathVariable int jobId, @PathVariable int jobPartId,
+            @PathVariable String pallet) {
+        return jobService.deletePallet(jobId, jobPartId, pallet)
                 .fold(ResponseEntity::ok, ExceptionHandler::toResponse,
                         () -> ResponseEntity.noContent().build());
     }

@@ -232,17 +232,6 @@ type PhasePackGroup = {
                         <th class="pack-column">
                           <span class="pack-header">
                             <span>{{ getPackColumnTitle(phase) }}</span>
-                            @if (isPalletPhase(phase) && isPhaseActive(phase)) {
-                              <button
-                                type="button"
-                                class="add-pallet-button"
-                                title="Add pallet"
-                                aria-label="Add pallet"
-                                (click)="addPallet(currentJob); $event.stopPropagation()"
-                              >
-                                +
-                              </button>
-                            }
                           </span>
                         </th>
                       }
@@ -262,7 +251,7 @@ type PhasePackGroup = {
                   </thead>
 
                   <tbody>
-                    @for (group of getPackGroupsForPhase(currentJob, phase); track getPhaseGroupTrackKey(group)) {
+                    @for (group of getRunPackGroupsForPhase(currentJob, phase); track getPhaseGroupTrackKey(group)) {
                       <tr class="phase-param-value-row">
                         @if (hasMachineColumn(phase)) {
                           <td class="machine-column value">{{ getMachineName(group.machineId) }}</td>
@@ -270,7 +259,31 @@ type PhasePackGroup = {
 
                         @if (hasPackColumn(currentJob, phase)) {
                           <td class="pack-column value">
-                            {{ group.label || '-' }}
+                            <span class="pack-cell">
+                              <span>{{ group.label || '-' }}</span>
+                              @if (canDeletePallet(currentJob, phase, group)) {
+                                <button
+                                  type="button"
+                                  class="pallet-row-button"
+                                  title="Delete pallet"
+                                  aria-label="Delete pallet"
+                                  (click)="deletePallet(currentJob, group); $event.stopPropagation()"
+                                >
+                                  -
+                                </button>
+                              }
+                              @if (canAddPalletAfter(currentJob, phase, group)) {
+                                <button
+                                  type="button"
+                                  class="pallet-row-button"
+                                  title="Add pallet"
+                                  aria-label="Add pallet"
+                                  (click)="addPallet(currentJob); $event.stopPropagation()"
+                                >
+                                  +
+                                </button>
+                              }
+                            </span>
                           </td>
                         }
 
@@ -326,6 +339,90 @@ type PhasePackGroup = {
                     }
                   </tbody>
                 </table>
+
+                @if (getCompletionPackGroupsForPhase(currentJob, phase).length > 0) {
+                  <table class="phase-table phase-completion-table">
+                    <colgroup>
+                      @for (param of getCompletionNonSignParamsForPhase(currentJob, phase); track $index) {
+                        <col class="param-col" />
+                      }
+
+                      @for (param of getCompletionSignParamsForPhase(currentJob, phase); track $index) {
+                        <col class="signoff-col" />
+                      }
+                    </colgroup>
+
+                    <thead>
+                      <tr
+                        class="phase-param-header-row phase-completion-header-row"
+                        [class.phase-active]="isPhaseActive(phase)"
+                        [class.phase-inactive]="!isPhaseActive(phase)">
+                        @for (param of getCompletionNonSignParamsForPhase(currentJob, phase); track $index) {
+                          <th class="param-column">
+                            {{ param.name }}
+                          </th>
+                        }
+
+                        @for (param of getCompletionSignParamsForPhase(currentJob, phase); track $index) {
+                          <th class="signoff-column signoff-active">
+                            {{ param.name }}
+                          </th>
+                        }
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      @for (group of getCompletionPackGroupsForPhase(currentJob, phase); track getPhaseGroupTrackKey(group)) {
+                        <tr class="phase-param-value-row phase-completion-row">
+                          @for (param of getCompletionNonSignParamsForPackRow(currentJob, phase, group); track $index) {
+                            <td
+                              class="param-column value"
+                              [class.param-disabled]="isParamDisabled(currentJob, phase, group, param)">
+                              <job-phase-param
+                                [param]="param"
+                                [jobNumber]="currentJob.number"
+                                [jobPart]="currentJob.partNumber"
+                                [currentValue]="getParamDisplayValue(param)"
+                                [disabled]="isParamDisabled(currentJob, phase, group, param)"
+                                [machineName]="getMachineName(group.machineId)"
+                                [excludedUsernames]="getExcludedSignoffUsersForPack(group, param)"
+                                [valueState]="getParamValueState(currentJob, phase, group, param)"
+                                [photoUploading]="isPhotoUploading(param)"
+                                (valueChanged)="onParamValueChanged($event)"
+                                (checkStatusChanged)="onCheckStatusChanged($event)"
+                                (signoffRequested)="onSignoffRequested($event)"
+                                (wastageRequested)="openWastageDialog($event)"
+                                (photoRequested)="openCameraDialog($event)">
+                              </job-phase-param>
+                            </td>
+                          }
+
+                          @for (param of getCompletionSignParamsForPackRow(currentJob, phase, group); track $index) {
+                            <td
+                              class="signoff-column signoff-active"
+                              [class.param-disabled]="isParamDisabled(currentJob, phase, group, param)">
+                              <job-phase-param
+                                [param]="param"
+                                [jobNumber]="currentJob.number"
+                                [jobPart]="currentJob.partNumber"
+                                [currentValue]="getParamDisplayValue(param)"
+                                [disabled]="isParamDisabled(currentJob, phase, group, param)"
+                                [machineName]="getMachineName(group.machineId)"
+                                [excludedUsernames]="getExcludedSignoffUsersForPack(group, param)"
+                                [valueState]="getParamValueState(currentJob, phase, group, param)"
+                                [photoUploading]="isPhotoUploading(param)"
+                                (valueChanged)="onParamValueChanged($event)"
+                                (checkStatusChanged)="onCheckStatusChanged($event)"
+                                (signoffRequested)="onSignoffRequested($event)"
+                                (photoRequested)="openCameraDialog($event)">
+                              </job-phase-param>
+                            </td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                }
               </div>
             }
           </div>
@@ -441,7 +538,8 @@ export class JobComponent implements OnChanges, AfterViewInit {
     config: '',
     status: ParamStatus.INITIALISED,
     machineId: null,
-    pack: null
+    pack: null,
+    order: -1
   };
 
   readonly allStartedPhaseParamsFilled = computed(() => {
@@ -646,16 +744,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
     let paramValueMap: Record<number, ParamSignOff>;
 
     if (event.param.config?.startsWith('AWAIT(')) {
-      paramValueMap = {
-        [event.param.partParamId]: {
-          value: String(
-            this.paramValues()[event.param.partParamId] ?? event.param.value ?? ''
-          ),
-          paramStatus: event.param.status
-        }
-      };
-    } else {
-      if (!this.arePhaseParamsFilled(currentJob, phase, event.param.pack, event.param.machineId)) {
+      if (!this.areAwaitPrecedingParamsFilled(currentJob, phase, event.param)) {
         await this.promptService.alert(
           'Please fill in all row parameters before signoff.',
           'Missing parameters'
@@ -663,7 +752,17 @@ export class JobComponent implements OnChanges, AfterViewInit {
         return;
       }
 
-      paramValueMap = this.buildParamValueMap(currentJob);
+      paramValueMap = this.buildAwaitParamValueMap(currentJob, phase, event.param);
+    } else {
+      if (!this.arePhaseParamsFilled(currentJob, phase, event.param.pack, event.param.machineId, this.isPhaseCompleteParam(event.param))) {
+        await this.promptService.alert(
+          'Please fill in all row parameters before signoff.',
+          'Missing parameters'
+        );
+        return;
+      }
+
+      paramValueMap = this.buildParamValueMap(currentJob, phase, this.isPhaseCompleteParam(event.param));
     }
 
     await this.authService.open({
@@ -725,19 +824,45 @@ export class JobComponent implements OnChanges, AfterViewInit {
     }));
   }
 
-  private buildParamValueMap(job: JobWithOnePart): Record<number, ParamSignOff> {
+  private buildParamValueMap(
+    job: JobWithOnePart,
+    signedPhase: JobPartPhase,
+    includeCompletionParams: boolean
+  ): Record<number, ParamSignOff> {
     const currentValues = this.paramValues();
     const currentStatuses = this.paramStatuses();
     const result: Record<number, ParamSignOff> = {};
 
-    for (const phase of job.part.phases ?? []) {
-      for (const param of this.getEditableParamsForPhase(job, phase)) {
-        result[param.partParamId] = {
-          value: String(currentValues[param.partParamId] ?? param.value ?? ''),
-          paramStatus: currentStatuses[param.partParamId] ?? param.status
-        };
-      }
+    for (const param of this.getSignoffValueParamsForPhase(job, signedPhase, includeCompletionParams)) {
+      result[param.partParamId] = {
+        value: String(currentValues[param.partParamId] ?? param.value ?? ''),
+        paramStatus: currentStatuses[param.partParamId] ?? param.status
+      };
     }
+
+    return result;
+  }
+
+  private buildAwaitParamValueMap(
+    job: JobWithOnePart,
+    phase: JobPartPhase,
+    awaitParam: JobPartParam
+  ): Record<number, ParamSignOff> {
+    const currentValues = this.paramValues();
+    const currentStatuses = this.paramStatuses();
+    const result: Record<number, ParamSignOff> = {};
+
+    for (const param of this.getAwaitPrecedingValueParams(job, phase, awaitParam)) {
+      result[param.partParamId] = {
+        value: String(currentValues[param.partParamId] ?? param.value ?? ''),
+        paramStatus: currentStatuses[param.partParamId] ?? param.status
+      };
+    }
+
+    result[awaitParam.partParamId] = {
+      value: String(currentValues[awaitParam.partParamId] ?? awaitParam.value ?? ''),
+      paramStatus: currentStatuses[awaitParam.partParamId] ?? awaitParam.status
+    };
 
     return result;
   }
@@ -786,7 +911,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
       const completion = this.isPhaseCompleteParam(param);
       const machineId = completion ? null : (param.machineId ?? null);
       const pack = completion ? null : (param.pack ?? null);
-      const key = this.getMachinePackGroupKey(machineId, pack);
+      const key = `${completion ? 'complete' : 'run'}:${this.getMachinePackGroupKey(machineId, pack)}`;
 
       if (!groupMap.has(key)) {
         groupMap.set(key, {
@@ -808,6 +933,16 @@ export class JobComponent implements OnChanges, AfterViewInit {
 
       return 0;
     });
+  }
+
+  getRunPackGroupsForPhase(job: JobWithOnePart, phase: JobPartPhase): PhasePackGroup[] {
+    return this.getPackGroupsForPhase(job, phase)
+      .filter(group => !group.completion);
+  }
+
+  getCompletionPackGroupsForPhase(job: JobWithOnePart, phase: JobPartPhase): PhasePackGroup[] {
+    return this.getPackGroupsForPhase(job, phase)
+      .filter(group => group.completion);
   }
 
   private formatPackLabel(pack: string | number | null): string {
@@ -846,14 +981,23 @@ export class JobComponent implements OnChanges, AfterViewInit {
     );
   }
 
+  getCompletionNonSignParamsForPhase(job: JobWithOnePart, phase: JobPartPhase): JobPartParam[] {
+    return this.getCompletionParamsForPhase(job, phase)
+      .filter(param => !param.config?.startsWith('SIGN('));
+  }
+
+  getCompletionSignParamsForPhase(job: JobWithOnePart, phase: JobPartPhase): JobPartParam[] {
+    return this.getCompletionParamsForPhase(job, phase)
+      .filter(param => !!param.config?.startsWith('SIGN('));
+  }
+
   getDisplayNonSignParamsForPackRow(
     job: JobWithOnePart,
     phase: JobPartPhase,
     group: PhasePackGroup
   ): JobPartParam[] {
     if (group.completion) {
-      return this.getCompletionParamsForPhase(job, phase)
-        .filter(param => !param.config?.startsWith('SIGN('));
+      return this.getCompletionNonSignParamsForPackRow(job, phase, group);
     }
 
     const columns = this.getDisplayNonSignParamsForPhase(job, phase);
@@ -870,14 +1014,28 @@ export class JobComponent implements OnChanges, AfterViewInit {
     });
   }
 
+  getCompletionNonSignParamsForPackRow(
+    job: JobWithOnePart,
+    phase: JobPartPhase,
+    group: PhasePackGroup
+  ): JobPartParam[] {
+    const columns = this.getCompletionNonSignParamsForPhase(job, phase);
+
+    return columns.map(column =>
+      group.params.find(param =>
+        !param.config?.startsWith('SIGN(') &&
+        this.getParamColumnKey(param) === this.getParamColumnKey(column)
+      ) ?? column
+    );
+  }
+
   getDisplaySignParamsForPackRow(
     job: JobWithOnePart,
     phase: JobPartPhase,
     group: PhasePackGroup
   ): JobPartParam[] {
     if (group.completion) {
-      return this.getCompletionParamsForPhase(job, phase)
-        .filter(param => !!param.config?.startsWith('SIGN('));
+      return this.getCompletionSignParamsForPackRow(job, phase, group);
     }
 
     const columns = this.getDisplaySignParamsForPhase(job, phase);
@@ -894,11 +1052,26 @@ export class JobComponent implements OnChanges, AfterViewInit {
     });
   }
 
+  getCompletionSignParamsForPackRow(
+    job: JobWithOnePart,
+    phase: JobPartPhase,
+    group: PhasePackGroup
+  ): JobPartParam[] {
+    const columns = this.getCompletionSignParamsForPhase(job, phase);
+
+    return columns.map(column =>
+      group.params.find(param =>
+        param.config?.startsWith('SIGN(') &&
+        this.getParamColumnKey(param) === this.getParamColumnKey(column)
+      ) ?? column
+    );
+  }
+
   getTotalDisplayColumnsWithPack(job: JobWithOnePart, phase: JobPartPhase): number {
-    return (this.hasMachineColumn(phase) ? 1 : 0) +
+    return Math.max(1, (this.hasMachineColumn(phase) ? 1 : 0) +
       (this.hasPackColumn(job, phase) ? 1 : 0) +
       this.getDisplayNonSignParamsForPhase(job, phase).length +
-      this.getDisplaySignParamsForPhase(job, phase).length;
+      this.getDisplaySignParamsForPhase(job, phase).length);
   }
 
   private getParamColumnKey(param: JobPartParam): string {
@@ -958,16 +1131,19 @@ export class JobComponent implements OnChanges, AfterViewInit {
     job: JobWithOnePart,
     phase: JobPartPhase,
     pack?: string | number | null,
-    machineId?: number | null
+    machineId?: number | null,
+    includeCompletionParams = false
   ): boolean {
     const values = this.paramValues();
     const statuses = this.paramStatuses();
 
-    return this.getEditableParamsForPhase(job, phase)
+    return this.getSignoffValueParamsForPhase(job, phase, includeCompletionParams)
       .filter(param =>
-        (param.pack ?? null) === (pack ?? null) &&
-        (param.machineId ?? null) === (machineId ?? null) &&
-        param.input === this.INPUT_PHASE_RUN
+        includeCompletionParams ||
+        (
+          (param.pack ?? null) === (pack ?? null) &&
+          (param.machineId ?? null) === (machineId ?? null)
+        )
       )
       .every(param => {
         const value = values[param.partParamId];
@@ -984,6 +1160,65 @@ export class JobComponent implements OnChanges, AfterViewInit {
 
         return true;
       });
+  }
+
+  private getSignoffValueParamsForPhase(
+    job: JobWithOnePart,
+    phase: JobPartPhase,
+    includeCompletionParams: boolean
+  ): JobPartParam[] {
+    return this.getParamsForPhase(job, phase).filter(param =>
+      this.isPhaseActive(phase) &&
+      !param.config?.startsWith('SIGN(') &&
+      (
+        param.input === this.INPUT_PHASE_RUN ||
+        (includeCompletionParams && param.input === this.INPUT_PHASE_COMPLETE)
+      )
+    );
+  }
+
+  private areAwaitPrecedingParamsFilled(
+    job: JobWithOnePart,
+    phase: JobPartPhase,
+    awaitParam: JobPartParam
+  ): boolean {
+    const values = this.paramValues();
+    const statuses = this.paramStatuses();
+
+    return this.getAwaitPrecedingValueParams(job, phase, awaitParam)
+      .every(param => {
+        const value = values[param.partParamId];
+        const hasValue = value != null && String(value).trim() !== '';
+        const status = statuses[param.partParamId] ?? param.status ?? ParamStatus.INITIALISED;
+
+        if (!hasValue) {
+          return false;
+        }
+
+        if (param.config?.startsWith('CHECK(')) {
+          return status !== ParamStatus.INITIALISED;
+        }
+
+        return true;
+      });
+  }
+
+  private getAwaitPrecedingValueParams(
+    job: JobWithOnePart,
+    phase: JobPartPhase,
+    awaitParam: JobPartParam
+  ): JobPartParam[] {
+    return this.getParamsForPhase(job, phase)
+      .filter(param =>
+        this.isPhaseActive(phase) &&
+        param.input === this.INPUT_PHASE_RUN &&
+        param.order < awaitParam.order &&
+        !param.config?.startsWith('SIGN(') &&
+        !param.config?.startsWith('AWAIT(') &&
+        (param.pack ?? null) === (awaitParam.pack ?? null) &&
+        (param.machineId ?? null) === (awaitParam.machineId ?? null)
+      )
+      .sort((a, b) => a.order - b.order || a.partParamId - b.partParamId);
   }
 
   private isEditableParam(param: JobPartParam, phase: JobPartPhase): boolean {
@@ -1070,32 +1305,83 @@ export class JobComponent implements OnChanges, AfterViewInit {
     return (phase.phaseUsage & this.USAGE_PER_PALLET) > 0;
   }
 
+  canAddPallet(job: JobWithOnePart, phase: JobPartPhase): boolean {
+    return this.isPhaseActive(phase) && this.isFirstPalletPhase(job, phase);
+  }
+
+  canAddPalletAfter(job: JobWithOnePart, phase: JobPartPhase, group: PhasePackGroup): boolean {
+    return this.canAddPallet(job, phase)
+      && this.isPalletGroup(group)
+      && this.getLastPallet(job) === this.getPalletName(group);
+  }
+
+  canDeletePallet(job: JobWithOnePart, phase: JobPartPhase, group: PhasePackGroup): boolean {
+    return this.canAddPallet(job, phase)
+      && this.isPalletGroup(group)
+      && this.getLastPallet(job) === this.getPalletName(group)
+      && this.getPalletName(group) !== 'A';
+  }
+
+  private isFirstPalletPhase(job: JobWithOnePart, phase: JobPartPhase): boolean {
+    const firstPalletPhase = this.getPhases(job)
+      .filter(candidate => this.isPalletPhase(candidate))
+      .sort((a, b) => a.phaseNumber - b.phaseNumber || a.phaseId - b.phaseId)[0];
+
+    return firstPalletPhase?.phaseId === phase.phaseId;
+  }
+
   getPackColumnTitle(phase: JobPartPhase): string {
     return this.isPalletPhase(phase) ? 'Pallet' : 'Pack';
   }
 
   async addPallet(job: JobWithOnePart): Promise<void> {
-    const pallet = await this.promptService.input(
-      'Enter a pallet name.',
-      'Add Pallet',
-      'Add',
-      'Cancel'
-    );
-
-    const normalized = pallet?.trim().toUpperCase() ?? '';
+    const normalized = this.getNextPallet(job);
     if (!normalized) {
+      await this.promptService.alert(
+        'No next pallet name is available.',
+        'Add Pallet Failed'
+      );
       return;
     }
 
     try {
+      window.matchboardDebug?.('Creating pallet', {
+        jobId: job.id,
+        jobPartId: job.part.jobPartId,
+        pallet: normalized
+      });
+
       const updatedJob = await this.jobService.createPallet(
         job.id,
         job.part.jobPartId,
         normalized
       );
 
+      window.matchboardDebug?.('Create pallet response', {
+        returnedJob: !!updatedJob,
+        palletRows: updatedJob ? this.countPalletRows(updatedJob, normalized) : 0
+      });
+
+      if (!updatedJob) {
+        await this.promptService.alert(
+          'The pallet request completed, but the backend did not return an updated job.',
+          'Add Pallet'
+        );
+        return;
+      }
+
+      if (this.countPalletRows(updatedJob, normalized) === 0) {
+        await this.promptService.alert(
+          `The backend returned a job, but it did not contain pallet ${normalized}.`,
+          'Add Pallet'
+        );
+      }
+
       if (updatedJob) {
-        this.jobUpdated.emit(updatedJob);
+        this.jobUpdated.emit({
+          ...updatedJob,
+          activePhase: updatedJob.activePhase ?? job.activePhase
+        });
       }
     } catch (err) {
       console.error(err);
@@ -1104,6 +1390,70 @@ export class JobComponent implements OnChanges, AfterViewInit {
         'Add Pallet Failed'
       );
     }
+  }
+
+  async deletePallet(job: JobWithOnePart, group: PhasePackGroup): Promise<void> {
+    const pallet = this.getPalletName(group);
+
+    if (!pallet || pallet === 'A') {
+      return;
+    }
+
+    try {
+      const updatedJob = await this.jobService.deletePallet(
+        job.id,
+        job.part.jobPartId,
+        pallet
+      );
+
+      if (updatedJob) {
+        this.jobUpdated.emit({
+          ...updatedJob,
+          activePhase: updatedJob.activePhase ?? job.activePhase
+        });
+      }
+    } catch (err) {
+      console.error(err);
+      await this.promptService.alert(
+        err instanceof Error ? err.message : 'Failed to delete pallet.',
+        'Delete Pallet Failed'
+      );
+    }
+  }
+
+  private countPalletRows(job: JobWithOnePart, pallet: string): number {
+    const normalized = pallet.trim().toUpperCase();
+
+    return (job.part.params ?? []).filter(param =>
+      (param.pack ?? '').toString().trim().toUpperCase() === normalized
+    ).length;
+  }
+
+  private getPallets(job: JobWithOnePart): string[] {
+    return Array.from(new Set(
+      (job.part.params ?? [])
+        .map(param => (param.pack ?? '').toString().trim().toUpperCase())
+        .filter(pack => /^[A-Z]$/.test(pack))
+    )).sort();
+  }
+
+  private getLastPallet(job: JobWithOnePart): string | null {
+    return this.getPallets(job).at(-1) ?? null;
+  }
+
+  private getNextPallet(job: JobWithOnePart): string | null {
+    const lastPallet = this.getLastPallet(job) ?? 'A';
+    const nextCode = lastPallet.charCodeAt(0) + 1;
+
+    return nextCode <= 'Z'.charCodeAt(0) ? String.fromCharCode(nextCode) : null;
+  }
+
+  private getPalletName(group: PhasePackGroup): string {
+    return (group.pack ?? '').toString().trim().toUpperCase();
+  }
+
+  private isPalletGroup(group: PhasePackGroup): boolean {
+    return /^[A-Z]$/.test(this.getPalletName(group));
   }
 
   private isAwaitParam(param: JobPartParam): boolean {

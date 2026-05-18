@@ -445,15 +445,27 @@ public class DatabaseServiceImpl implements DatabaseService {
     @Override
     public Result<Wastage> createWastage(int userId, CreateWastage wastage) {
         return TryUtils.tryCatch(() ->
-                outerDsl.insertInto(WASTAGE)
-                        .set(WASTAGE.QUANTITY, wastage.quantity())
-                        .set(WASTAGE.REASON, wastage.reason())
-                        .set(WASTAGE.JOB_PHASE_ID, wastage.jobPhaseId())
-                        .set(WASTAGE.RPI, wastage.rpi())
-                        .set(WASTAGE.CATEGORY, wastage.category())
-                        .set(WASTAGE.REPORTED_BY, userId)
-                        .returning(WASTAGE.ID, WASTAGE.CREATED_AT)
-                        .fetchSingle()
+                outerDsl.transactionResult(configuration -> {
+                    DSLContext innerDsl = configuration.dsl();
+                    var record = innerDsl.insertInto(WASTAGE)
+                            .set(WASTAGE.QUANTITY, wastage.quantity())
+                            .set(WASTAGE.REASON, wastage.reason())
+                            .set(WASTAGE.JOB_PHASE_ID, wastage.jobPhaseId())
+                            .set(WASTAGE.RPI, wastage.rpi())
+                            .set(WASTAGE.CATEGORY, wastage.category())
+                            .set(WASTAGE.REPORTED_BY, userId)
+                            .returning(WASTAGE.ID, WASTAGE.CREATED_AT)
+                            .fetchSingle();
+
+                    innerDsl.update(JOB_PART_PARAMS)
+                            .set(JOB_PART_PARAMS.VALUE, "YES")
+                            .set(JOB_PART_PARAMS.VALUED_AT, record.get(WASTAGE.CREATED_AT))
+                            .where(JOB_PART_PARAMS.JOB_PART_PHASE_ID.eq(wastage.jobPhaseId()))
+                            .and(JOB_PART_PARAMS.CONFIG.eq("WASTAGE"))
+                            .execute();
+
+                    return record;
+                })
         ).map(r -> new Wastage(
                 r.get(WASTAGE.ID),
                 wastage.jobPhaseId(),
@@ -679,32 +691,32 @@ public class DatabaseServiceImpl implements DatabaseService {
                         JOB_PART_PARAMS.ORDER
                 )
                 .select(dsl.select(
-                                JOB_PART_PHASES.ID,
-                                PHASE_PARAM.ID,
-                                PHASE_PARAM.NAME,
-                                PHASE_PARAM.CONFIG,
-                                PHASE_PARAM.INPUT,
-                                inline((String) null),
-                                inline(ParamStatus.INITIALISED.getCode()),
-                                inline((Integer) null),
-                                inline((String) null),
-                                PHASE_PARAM.ORDER
-                        )
-                        .from(JOB_PART_PHASES)
-                        .join(PHASE).on(PHASE.ID.eq(JOB_PART_PHASES.PHASE_ID))
-                        .join(PHASE_PARAM).on(PHASE_PARAM.PHASE_ID.eq(PHASE.ID))
-                        .where(JOB_PART_PHASES.JOB_PART_ID.eq(jobPartId))
-                        .and(PHASE.ENABLED.isTrue())
-                        .and(PHASE.USAGE.bitAnd(ProductServiceImpl.USAGE_PER_RPI).gt(0))
-                        .and(PHASE_PARAM.INPUT.eq(ConfigurationServiceImpl.INPUT_PHASE_COMPLETE))
-                        .andNotExists(
-                                dsl.selectOne()
-                                        .from(existing)
-                                        .where(existing.JOB_PART_PHASE_ID.eq(JOB_PART_PHASES.ID))
-                                        .and(existing.ORIGINAL_PARAM_ID.eq(PHASE_PARAM.ID))
-                                        .and(existing.PACK.isNull())
-                                        .and(existing.MACHINE_ID.isNull())
-                        )
+                                        JOB_PART_PHASES.ID,
+                                        PHASE_PARAM.ID,
+                                        PHASE_PARAM.NAME,
+                                        PHASE_PARAM.CONFIG,
+                                        PHASE_PARAM.INPUT,
+                                        inline((String) null),
+                                        inline(ParamStatus.INITIALISED.getCode()),
+                                        inline((Integer) null),
+                                        inline((String) null),
+                                        PHASE_PARAM.ORDER
+                                )
+                                .from(JOB_PART_PHASES)
+                                .join(PHASE).on(PHASE.ID.eq(JOB_PART_PHASES.PHASE_ID))
+                                .join(PHASE_PARAM).on(PHASE_PARAM.PHASE_ID.eq(PHASE.ID))
+                                .where(JOB_PART_PHASES.JOB_PART_ID.eq(jobPartId))
+                                .and(PHASE.ENABLED.isTrue())
+                                .and(PHASE.USAGE.bitAnd(ProductServiceImpl.USAGE_PER_RPI).gt(0))
+                                .and(PHASE_PARAM.INPUT.eq(ConfigurationServiceImpl.INPUT_PHASE_COMPLETE))
+                                .andNotExists(
+                                        dsl.selectOne()
+                                                .from(existing)
+                                                .where(existing.JOB_PART_PHASE_ID.eq(JOB_PART_PHASES.ID))
+                                                .and(existing.ORIGINAL_PARAM_ID.eq(PHASE_PARAM.ID))
+                                                .and(existing.PACK.isNull())
+                                                .and(existing.MACHINE_ID.isNull())
+                                )
                 )
                 .execute();
     }
@@ -783,6 +795,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     }
 
                     Map<Integer, Product> products = new HashMap<>();
+                    int insertedParamCount = 0;
                     for (Record phase : phases) {
                         Product product = products.computeIfAbsent(
                                 phase.get(JOB_PART.PRODUCT_ID),
@@ -795,25 +808,87 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 .and(PHASE_PARAM.INPUT.ne(
                                         ConfigurationServiceImpl.INPUT_PHASE_COMPLETE))
                                 .orderBy(PHASE_PARAM.ORDER.asc())
-                                .fetch(param -> getCreateJobPartParam(
-                                        param,
-                                        phase.get(JOB_PART_PHASES.PHASE_NUMBER),
-                                        evaluator.apply(new PhaseParamEvaluatorInput(
-                                                product,
-                                                param.getConfig(),
-                                                param.getInput(),
-                                                phase.get(JOB_PART.QUANTITY),
-                                                pallet
-                                        )),
-                                        pallet,
-                                        null
-                                ));
+                                .fetch(param -> {
+                                    ConfigValuePair configAndValue = evaluator.apply(
+                                            new PhaseParamEvaluatorInput(
+                                                    product,
+                                                    param.getConfig(),
+                                                    param.getInput(),
+                                                    phase.get(JOB_PART.QUANTITY),
+                                                    pallet
+                                            ));
 
-                        addParams(dsl, phase.get(JOB_PART_PHASES.PHASE_ID),
+                                    return new CreateJobPartParam(
+                                            param.getId(),
+                                            phase.get(JOB_PART_PHASES.PHASE_NUMBER),
+                                            configAndValue.config() == null
+                                                    ? param.getConfig()
+                                                    : configAndValue.config(),
+                                            configAndValue.value(),
+                                            phase.get(JOB_PART_PHASES.ID),
+                                            UUID.randomUUID(),
+                                            null,
+                                            param.getName(),
+                                            pallet,
+                                            param.getInput(),
+                                            param.getOrder()
+                                    );
+                                });
+
+                        insertedParamCount += addParams(dsl, phase.get(JOB_PART_PHASES.PHASE_ID),
                                 phase.get(JOB_PART_PHASES.ID),
                                 phase.get(JOB_PART_PHASES.PHASE_NUMBER),
                                 params,
-                                now);
+                                now).size();
+                    }
+
+                    if (insertedParamCount == 0) {
+                        throw new DataException(
+                                "Pallet " + pallet + " did not create any input rows");
+                    }
+
+                    return true;
+                })
+        );
+    }
+
+    @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
+            backoff = @Backoff(delay = 500, multiplier = 2.0))
+    @Override
+    public Result<Boolean> deletePallet(int jobId, String rawPallet) {
+        return TryUtils.tryCatch(() ->
+                outerDsl.transactionResult(configuration -> {
+                    DSLContext dsl = configuration.dsl();
+                    String pallet = normalizePallet(rawPallet);
+
+                    if (pallet.isEmpty()) {
+                        throw new DataException("Pallet name is required");
+                    }
+
+                    if ("A".equals(pallet)) {
+                        throw new DataException("Pallet A cannot be deleted");
+                    }
+
+                    int deleted = dsl.deleteFrom(JOB_PART_PARAMS)
+                            .where(JOB_PART_PARAMS.ID.in(
+                                    dsl.select(JOB_PART_PARAMS.ID)
+                                            .from(JOB_PART_PARAMS)
+                                            .join(JOB_PART_PHASES)
+                                            .on(JOB_PART_PHASES.ID.eq(
+                                                    JOB_PART_PARAMS.JOB_PART_PHASE_ID))
+                                            .join(JOB_PART)
+                                            .on(JOB_PART.ID.eq(JOB_PART_PHASES.JOB_PART_ID))
+                                            .join(PHASE)
+                                            .on(PHASE.ID.eq(JOB_PART_PHASES.PHASE_ID))
+                                            .where(JOB_PART.JOB_ID.eq(jobId))
+                                            .and(PHASE.USAGE.bitAnd(
+                                                    ProductServiceImpl.USAGE_PER_PALLET).gt(0))
+                                            .and(DSL.upper(JOB_PART_PARAMS.PACK).eq(pallet))
+                            ))
+                            .execute();
+
+                    if (deleted == 0) {
+                        throw new DataException("Pallet " + pallet + " does not exist");
                     }
 
                     return true;
@@ -1158,6 +1233,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .select(
                             JOB_PART_PARAMS.ID,
                             JOB_PART_PARAMS.JOB_PART_PHASE_ID,
+                            JOB_PART_PARAMS.INPUT,
                             JOB_PART_PARAMS.MACHINE_ID,
                             JOB_PART_PARAMS.VALUE,
                             JOB_PART_PARAMS.NAME,
@@ -1191,7 +1267,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .filter(row -> {
                         String currentValue = normalize(row.get(JOB_PART_PARAMS.VALUE));
                         ParamSignOff requested = signOffParams.get(row.get(JOB_PART_PARAMS.ID));
-                        String requestedValue = requested == null ? null : normalize(requested.value());
+                        String requestedValue =
+                                requested == null ? null : normalize(requested.value());
 
                         return currentValue != null
                                 && requestedValue != null
@@ -1203,6 +1280,25 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 "Cannot sign off parameter " + row.get(JOB_PART_PARAMS.NAME)
                                         + " because it already has a different value");
                     });
+
+            Integer currentJobPartPhaseId = phaseIds.iterator().next();
+            if (rows.stream().anyMatch(row -> Objects.equals(row.get(JOB_PART_PARAMS.INPUT),
+                    ConfigurationServiceImpl.INPUT_PHASE_COMPLETE))) {
+                innerDsl.select(JOB_PART_PARAMS.NAME)
+                        .from(JOB_PART_PARAMS)
+                        .where(JOB_PART_PARAMS.JOB_PART_PHASE_ID.eq(currentJobPartPhaseId))
+                        .and(JOB_PART_PARAMS.INPUT.ne(
+                                ConfigurationServiceImpl.INPUT_PHASE_COMPLETE))
+                        .and(rowHasNoValueAfterSignOff(signOffParams))
+                        .orderBy(JOB_PART_PARAMS.ORDER.asc(), JOB_PART_PARAMS.ID.asc())
+                        .limit(1)
+                        .fetchOptional(JOB_PART_PARAMS.NAME)
+                        .ifPresent(paramName -> {
+                            throw new DataException(
+                                    "Cannot complete phase because parameter " + paramName
+                                            + " has no value");
+                        });
+            }
 
             boolean startNextPhase;
             if (operationId != null) {
@@ -1282,7 +1378,6 @@ public class DatabaseServiceImpl implements DatabaseService {
                             || record.getValue() != null);
                 }
 
-                Integer currentJobPartPhaseId = phaseIds.iterator().next();
                 boolean phaseComplete = canCompletePhase && !innerDsl.fetchExists(
                         innerDsl.selectOne()
                                 .from(JOB_PART_PARAMS)
@@ -1361,18 +1456,16 @@ public class DatabaseServiceImpl implements DatabaseService {
             if (!nextPhaseComplete) {
                 isNextPhaseMachine = (nextPhase.get(PHASE.USAGE)
                         & ProductServiceImpl.USAGE_PER_MACHINE) > 0;
-                if (currentPhaseMachineId != null) {
-                    if (isNextPhaseMachine) {
-                        if (nextPhase.get(PHASE.MACHINE_IDS).length == 0
-                                || Arrays.asList(
-                                        nextPhase.get(PHASE.MACHINE_IDS))
-                                .contains(currentPhaseMachineId)
-                        ) {
-                            nextJobPartPhaseId = nextPhase.get(JOB_PART_PHASES.ID);
-                            nextJobPartPhaseNumber = nextPhase.get(
-                                    JOB_PART_PHASES.PHASE_NUMBER);
-                            break;
-                        }
+                if (isNextPhaseMachine && currentPhaseMachineId != null) {
+                    if (nextPhase.get(PHASE.MACHINE_IDS).length == 0
+                            || Arrays.asList(
+                                    nextPhase.get(PHASE.MACHINE_IDS))
+                            .contains(currentPhaseMachineId)
+                    ) {
+                        nextJobPartPhaseId = nextPhase.get(JOB_PART_PHASES.ID);
+                        nextJobPartPhaseNumber = nextPhase.get(
+                                JOB_PART_PHASES.PHASE_NUMBER);
+                        break;
                     }
                 } else {
                     nextJobPartPhaseId = nextPhase.get(JOB_PART_PHASES.ID);
@@ -1586,6 +1679,19 @@ public class DatabaseServiceImpl implements DatabaseService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
+    private Condition rowHasNoValueAfterSignOff(Map<Integer, ParamSignOff> signOffParams) {
+        Condition condition = JOB_PART_PARAMS.VALUE.isNull()
+                .or(DSL.trim(JOB_PART_PARAMS.VALUE).eq(""));
+
+        for (Entry<Integer, ParamSignOff> entry : signOffParams.entrySet()) {
+            if (normalize(entry.getValue().value()) != null) {
+                condition = condition.and(JOB_PART_PARAMS.ID.ne(entry.getKey()));
+            }
+        }
+
+        return condition;
+    }
+
     @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
             backoff = @Backoff(delay = 500, multiplier = 2.0))
     @Override
@@ -1635,7 +1741,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                 jobPartParamsRecord.getPack(),
                 jobPartParamsRecord.getName(), jobPartParamsRecord.getValue(),
                 jobPartParamsRecord.getValuedAt(), jobPartParamsRecord.getConfig(),
-                jobPartParamsRecord.getStatus(), jobPartParamsRecord.getMachineId());
+                jobPartParamsRecord.getStatus(), jobPartParamsRecord.getMachineId(),
+                jobPartParamsRecord.getOrder());
     }
 
     @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
@@ -2071,7 +2178,8 @@ public class DatabaseServiceImpl implements DatabaseService {
         }
     }
 
-    private static Set<Integer> getCrossJobPhaseIds(DSLContext innerDsl, List<CreateJobPart> parts) {
+    private static Set<Integer> getCrossJobPhaseIds(DSLContext innerDsl,
+            List<CreateJobPart> parts) {
         Set<Integer> candidatePhaseIds = parts.stream()
                 .filter(Objects::nonNull)
                 .flatMap(part -> part.phases().stream())
@@ -2158,9 +2266,9 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 param.paramId(),
                                 param.phaseNumber(), input,
                                 phaseId,
-                                partPhaseId, "1", name,
+                                partPhaseId, param.pack(), name,
                                 param.value(), valueTime, config,
-                                ParamStatus.INITIALISED.getCode(), param.machineId()));
+                                ParamStatus.INITIALISED.getCode(), param.machineId(), order));
             }
         }
 
@@ -2724,6 +2832,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 packs = LongStream.rangeClosed(1, Math.max(1,
                                                 Math.ceilDiv(jobPart.quantity(), product.packSize())))
                                         .mapToObj(Long::toString).toList();
+                            } else if ((usage & ProductServiceImpl.USAGE_PER_PALLET) > 0) {
+                                packs = Collections.singletonList("A");
                             } else {
                                 packs = Collections.singletonList(null);
                             }
@@ -3017,7 +3127,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                             JOB_PART_PARAMS.PACK,
                             JOB_PART_PARAMS.MACHINE_ID,
                             JOB_PART_PARAMS.VALUED_AT,
-                            JOB_PART_PARAMS.STATUS)
+                            JOB_PART_PARAMS.STATUS,
+                            JOB_PART_PARAMS.ORDER)
                     .from(JOB_PART_PARAMS)
                     .join(JOB_PART_PHASES)
                     .on(JOB_PART_PARAMS.JOB_PART_PHASE_ID.eq(JOB_PART_PHASES.ID))
@@ -3054,7 +3165,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                         record.get(JOB_PART_PARAMS.VALUED_AT),
                         record.get(JOB_PART_PARAMS.CONFIG),
                         record.get(JOB_PART_PARAMS.STATUS),
-                        record.get(JOB_PART_PARAMS.MACHINE_ID)
+                        record.get(JOB_PART_PARAMS.MACHINE_ID),
+                        record.get(JOB_PART_PARAMS.ORDER)
                 ));
             }
         }

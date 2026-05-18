@@ -50,7 +50,7 @@ export interface LoggedOnOperator {
                   class="signoff-operator-button"
                   [disabled]="disabled()"
                   (click)="requestSignoff(operator.username, operator.role)">
-                  {{ operator.label }}
+                  SIGN<br />{{ operator.label }}
                 </button>
               }
             </div>
@@ -61,7 +61,7 @@ export interface LoggedOnOperator {
                 class="signoff-operator-button"
                 [disabled]="disabled()"
                 (click)="requestSignoff(undefined, role)">
-                Any<br />{{ role }}
+                SIGN<br />Any {{ role }}
               </button>
             </div>
           } @else {
@@ -169,32 +169,38 @@ export interface LoggedOnOperator {
         </button>
       </div>
     } @else if (isSelect()) {
-      <div class="select-cell" [ngClass]="valueStateClass()">
-        <select
-          class="param-input param-select"
-          [disabled]="disabled() || selectLoading()"
-          [value]="displayValue()"
-          (change)="onSelectChange($event)">
-          <option value="" disabled>
-            {{ selectLoading() ? 'Loading...' : 'Select...' }}
-          </option>
-
-          @for (opt of selectOptions(); track opt.key) {
-            <option [value]="opt.key">
-              {{ opt.value }}
+      @if (disabled()) {
+        <span class="param-label param-label--disabled" [ngClass]="valueStateClass()">
+          {{ displayValue() || '-' }}
+        </span>
+      } @else {
+        <div class="select-cell" [ngClass]="valueStateClass()">
+          <select
+            class="param-input param-select"
+            [disabled]="selectLoading()"
+            [ngModel]="displayValue()"
+            (ngModelChange)="onSelectValueChange($event)">
+            <option value="" disabled>
+              {{ selectLoading() ? 'Loading...' : 'Select...' }}
             </option>
-          }
-        </select>
 
-        @if (isColourSelect() && selectedColourValue(); as colour) {
-          @if (!colour.startsWith('(')) {
-            <span
-              class="colour-box"
-              [style.background-color]="colour.toLowerCase()">
-            </span>
+            @for (opt of selectOptions(); track opt.key) {
+              <option [value]="opt.key">
+                {{ opt.value }}
+              </option>
+            }
+          </select>
+
+          @if (isColourSelect() && selectedColourValue(); as colour) {
+            @if (!colour.startsWith('(')) {
+              <span
+                class="colour-box"
+                [style.background-color]="colour.toLowerCase()">
+              </span>
+            }
           }
-        }
-      </div>
+        </div>
+      }
     } @else if (isBoolean()) {
       <div class="boolean-cell" [ngClass]="valueStateClass()">
         @if (disabled()) {
@@ -308,10 +314,6 @@ export class JobPhaseParamComponent {
 
   readonly isSelect = computed(() => {
     const config = (this.param().config ?? '').trim();
-
-    if (this.param().value) {
-      return false;
-    }
 
     if (!config) {
       return false;
@@ -480,6 +482,13 @@ export class JobPhaseParamComponent {
     this.valueChanged.emit({
       param: this.param(),
       value: select.value
+    });
+  }
+
+  onSelectValueChange(value: string): void {
+    this.valueChanged.emit({
+      param: this.param(),
+      value
     });
   }
 

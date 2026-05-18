@@ -137,6 +137,8 @@ public interface DatabaseService {
     Result<Boolean> createPallet(int jobId, String pallet,
             Function<PhaseParamEvaluatorInput, ConfigValuePair> evaluator);
 
+    Result<Boolean> deletePallet(int jobId, String pallet);
+
     OptionalResult<String> getParamValue(int paramId);
 
     Result<Boolean> updateParam(int paramId, long jobNumber, int jobPart,  int phaseNumber, String config,

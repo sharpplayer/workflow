@@ -92,6 +92,7 @@ export interface JobPartParam {
   status: ParamStatus;
   machineId: number | null;
   pack: number | null;
+  order: number;
 };
 
 export interface JobPart {
@@ -558,6 +559,19 @@ export class JobService {
       );
     } catch (err) {
       throw new Error(this.getErrorMessage(err, 'Failed to create pallet.'));
+    }
+  }
+
+  async deletePallet(jobId: number, jobPartId: number, pallet: string): Promise<JobWithOnePart | null> {
+    try {
+      return await firstValueFrom(
+        this.http.delete<JobWithOnePart | null>(
+          `${API_BASE_URL}/api/jobs/${jobId}/part/${jobPartId}/pallet/${encodeURIComponent(pallet)}`,
+          { withCredentials: true }
+        )
+      );
+    } catch (err) {
+      throw new Error(this.getErrorMessage(err, 'Failed to delete pallet.'));
     }
   }
 

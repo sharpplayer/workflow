@@ -182,6 +182,11 @@ button:disabled {
   width: 110px;
 }
 
+.phase-completion-table {
+  margin-top: 0;
+  border-top: 3px solid #222;
+}
+
 .phase-title-row th {
   position: sticky;
   top: 0;
@@ -234,7 +239,14 @@ button:disabled {
   gap: 0.35rem;
 }
 
-.add-pallet-button {
+.pack-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.pallet-row-button {
   width: 1.35rem;
   height: 1.35rem;
   min-width: 1.35rem;
@@ -250,7 +262,7 @@ button:disabled {
   line-height: 1;
 }
 
-.add-pallet-button:hover:not(:disabled) {
+.pallet-row-button:hover:not(:disabled) {
   background: #15803d;
 }
 
@@ -309,6 +321,15 @@ button:disabled {
   height: 100%;
 }
 
+.phase-table tbody tr.phase-completion-row td {
+  border-top: 1px solid #222;
+  border-bottom: 1px solid #222;
+}
+
+.phase-table tbody tr.phase-completion-row td.signoff-column {
+  border-left: 2px solid #166534;
+}
+
 /* =========================
    INACTIVE PHASES
    ========================= */
@@ -336,6 +357,10 @@ button:disabled {
 .phase-block.phase-inactive .phase-table tbody td.signoff-empty {
   background: #f0f0f0;
   color: #888;
+}
+
+.phase-block.phase-inactive .phase-completion-table {
+  border-top-color: #9ca3af;
 }
 
 .phase-block.phase-inactive .param-column job-phase-param,

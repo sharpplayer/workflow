@@ -197,7 +197,11 @@ export class AuthService {
       currentRef = ref;
     };
 
-    const showReset = (userNameValue: string, mode: 'password' | 'pin' = 'password'): void => {
+    const showReset = (
+      userNameValue: string,
+      mode: 'password' | 'pin' = 'password',
+      resultAfterReset: LoginResult | null = null
+    ): void => {
       destroyCurrent();
 
       const ref = createComponent(LoginResetComponent, {
@@ -210,9 +214,14 @@ export class AuthService {
         ref.setInput('mode', 'pin');
       }
 
-      ref.instance.passwordReset.subscribe((resetResult: ResetResult) => {
-        this.resetPassword(resetResult);
-        cleanup();
+      ref.instance.passwordReset.subscribe(async (resetResult: ResetResult) => {
+        try {
+          await this.resetPassword(resetResult);
+          result$.next(resultAfterReset);
+          cleanup();
+        } catch (err) {
+          ref.instance.errorMsg.set(this.getErrorMessage(err, 'Reset failed.'));
+        }
       });
 
       mount(ref);
@@ -239,8 +248,15 @@ export class AuthService {
         if (params.submit) {
           try {
             await params.submit(loginResult);
-            result$.next(loginResult);
-            cleanup();
+
+            if (loginResult.passwordReset) {
+              showReset(loginResult.username, 'password', loginResult);
+            } else if (loginResult.pinReset) {
+              showReset(loginResult.username, 'pin', loginResult);
+            } else {
+              result$.next(loginResult);
+              cleanup();
+            }
           } catch (err) {
             ref.setInput('authError', this.getErrorMessage(err, 'Signoff failed.'));
           }
