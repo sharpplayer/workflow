@@ -4,13 +4,15 @@ import {
   JobActivityView,
   JobService,
   JobStatus,
-  JobStatusLabel
+  JobStatusLabel,
+  JobWithOnePart
 } from '../../../core/services/job.service';
+import { JobComponent } from '../../job/job/job.component';
 
 @Component({
   selector: 'admin-job-activity',
   standalone: true,
-  imports: [CommonModule, DatePipe],
+  imports: [CommonModule, DatePipe, JobComponent],
   template: `
     <section class="activity-panel" [class.fullscreen]="fullscreen()">
       <div class="table-scroll">
@@ -48,7 +50,10 @@ import {
               </tr>
             } @else {
               @for (item of activity(); track item.operationId) {
-                <tr>
+                <tr
+                  class="activity-row"
+                  [class.selected]="isSelectedJob(item)"
+                  (click)="openJob(item)">
               <td>{{ item.dueDate | date: 'dd/MM/yyyy' }}</td>
               <td>{{ getJobRef(item.jobNumber) }}</td>
               <td>{{ item.partNumber }} of {{ item.jobParts }}</td>
@@ -74,6 +79,18 @@ import {
       @if (errorMessage()) {
         <p class="error">{{ errorMessage() }}</p>
       }
+
+      @if (selectedJob(); as job) {
+        <section class="activity-job-detail">
+          <job
+            [job]="job"
+            [viewMode]="'viewable'"
+            (schedule)="closeJob()"
+            (close)="closeJob()"
+            (jobUpdated)="onSelectedJobUpdated($event)">
+          </job>
+        </section>
+      }
     </section>
   `,
   styleUrl: './admin-job-activity.component.css'
@@ -86,6 +103,8 @@ export class AdminJobActivityComponent implements OnInit {
 
   readonly activity = signal<JobActivityView[]>([]);
   readonly loading = signal(false);
+  readonly selectedJob = signal<JobWithOnePart | null>(null);
+  readonly loadingJob = signal(false);
   readonly errorMessage = signal<string | null>(null);
   readonly fullscreen = signal(false);
 
@@ -128,6 +147,38 @@ export class AdminJobActivityComponent implements OnInit {
     } finally {
       this.loading.set(false);
     }
+  }
+
+  async openJob(item: JobActivityView): Promise<void> {
+    if (this.loadingJob()) {
+      return;
+    }
+
+    this.loadingJob.set(true);
+    this.errorMessage.set(null);
+
+    try {
+      const job = await this.jobService.getJobWithOnePart(item.jobId, item.jobPartId);
+      this.selectedJob.set(job);
+    } catch (error) {
+      console.error('Failed to load job activity detail', error);
+      this.errorMessage.set('Failed to load job detail.');
+    } finally {
+      this.loadingJob.set(false);
+    }
+  }
+
+  closeJob(): void {
+    this.selectedJob.set(null);
+  }
+
+  isSelectedJob(item: JobActivityView): boolean {
+    const job = this.selectedJob();
+    return job?.id === item.jobId && job.part.jobPartId === item.jobPartId;
+  }
+
+  onSelectedJobUpdated(job: JobWithOnePart): void {
+    this.selectedJob.set(job);
   }
 
   getStatus(status: JobStatus): string {

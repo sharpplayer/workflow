@@ -199,6 +199,11 @@
   opacity: 0.55;
 }
 
+.param-readonly .signoff-operator-button:disabled,
+.param-readonly .photo-button:disabled {
+  opacity: 1;
+}
+
 /* =========================
    SIGNOFF PARAM
    ========================= */

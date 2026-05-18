@@ -17,7 +17,8 @@ import { ConfigItem, ConfigService } from '../../../core/services/config.service
 import { API_BASE_URL } from '../../../app.config';
 
 type CheckVisualState = 'neutral' | 'matching' | 'unmatching';
-type ParamValueState = 'disabled' | 'required' | 'complete' | 'neutral';
+export type ParamDisabledState = boolean | 'viewable';
+export type ParamValueState = 'disabled' | 'required' | 'complete' | 'neutral';
 
 export interface LoggedOnOperator {
   username: string;
@@ -41,6 +42,7 @@ export interface LoggedOnOperator {
         <div
           class="param-signoff"
           [ngClass]="valueStateClass()"
+          [class.param-readonly]="isViewable()"
           [class.single-operator]="displayOperators().length === 1">
           @if (displayOperators().length > 0) {
             <div class="signoff-operator-list">
@@ -48,7 +50,7 @@ export interface LoggedOnOperator {
                 <button
                   type="button"
                   class="signoff-operator-button"
-                  [disabled]="disabled()"
+                  [disabled]="isReadOnly()"
                   (click)="requestSignoff(operator.username, operator.role)">
                   SIGN<br />{{ operator.label }}
                 </button>
@@ -59,7 +61,7 @@ export interface LoggedOnOperator {
               <button
                 type="button"
                 class="signoff-operator-button"
-                [disabled]="disabled()"
+                [disabled]="isReadOnly()"
                 (click)="requestSignoff(undefined, role)">
                 SIGN<br />Any {{ role }}
               </button>
@@ -70,7 +72,7 @@ export interface LoggedOnOperator {
         </div>
       }
     } @else if (isCheck()) {
-      @if (disabled()) {
+      @if (isReadOnly()) {
         <span class="param-label" [ngClass]="valueStateClass()">
           {{ displayValue() || '-' }}
         </span>
@@ -122,10 +124,10 @@ export interface LoggedOnOperator {
       <div
         class="wastage-cell"
         [ngClass]="valueStateClass()"
-        [class.wastage-cell--yes]="!disabled() && isWastageYes()"
-        [class.wastage-cell--no]="!disabled() && isWastageNo()">
+        [class.wastage-cell--yes]="!isDisabled() && isWastageYes()"
+        [class.wastage-cell--no]="!isDisabled() && isWastageNo()">
 
-        @if (disabled()) {
+        @if (isReadOnly()) {
           <span class="param-label">
             {{ displayValue() || '-' }}
           </span>
@@ -154,11 +156,11 @@ export interface LoggedOnOperator {
         }
       </div>
     } @else if (isPhoto()) {
-      <div class="photo-cell" [ngClass]="valueStateClass()">
+      <div class="photo-cell" [ngClass]="valueStateClass()" [class.param-readonly]="isViewable()">
         <button
           type="button"
           class="photo-button"
-          [disabled]="disabled() || photoUploading()"
+          [disabled]="isReadOnly() || photoUploading()"
           (click)="requestPhoto()">
           @if (displayValue()) {
             <img class="photo-preview" [src]="photoUrl()" alt="Captured photo" />
@@ -169,8 +171,11 @@ export interface LoggedOnOperator {
         </button>
       </div>
     } @else if (isSelect()) {
-      @if (disabled()) {
-        <span class="param-label param-label--disabled" [ngClass]="valueStateClass()">
+      @if (isReadOnly()) {
+        <span
+          class="param-label"
+          [class.param-label--disabled]="isDisabled()"
+          [ngClass]="valueStateClass()">
           {{ displayValue() || '-' }}
         </span>
       } @else {
@@ -203,8 +208,8 @@ export interface LoggedOnOperator {
       }
     } @else if (isBoolean()) {
       <div class="boolean-cell" [ngClass]="valueStateClass()">
-        @if (disabled()) {
-          <span class="param-label param-label--disabled">
+        @if (isReadOnly()) {
+          <span class="param-label" [class.param-label--disabled]="isDisabled()">
             {{ displayValue() || '-' }}
           </span>
         } @else {
@@ -231,7 +236,7 @@ export interface LoggedOnOperator {
         [ngClass]="valueStateClass()"
         [type]="inputType()"
         [attr.inputmode]="inputMode()"
-        [disabled]="disabled()"
+        [disabled]="isDisabled()"
         [value]="displayValue()"
         (input)="onInput($event)"
         (blur)="onBlur()"
@@ -258,7 +263,7 @@ export class JobPhaseParamComponent {
 
   readonly param = input.required<JobPartParam>();
   readonly currentValue = input<string>('');
-  readonly disabled = input<boolean>(false);
+  readonly disabled = input<ParamDisabledState>(false);
   readonly excludedUsernames = input<string[]>([]);
   readonly machineName = input<string | null>(null);
   readonly valueState = input<ParamValueState>('neutral');
@@ -294,6 +299,10 @@ export class JobPhaseParamComponent {
   valueStateClass(): string {
     return `param-state--${this.valueState()}`;
   }
+
+  readonly isDisabled = computed(() => this.disabled() === true);
+  readonly isViewable = computed(() => this.disabled() === 'viewable');
+  readonly isReadOnly = computed(() => this.disabled() === true || this.disabled() === 'viewable');
 
   readonly isSignoff = computed(() => {
     const config = this.param().config ?? '';
@@ -426,7 +435,7 @@ export class JobPhaseParamComponent {
 
   readonly isEditableText = computed(() => {
     return (
-      !this.disabled() &&
+      !this.isReadOnly() &&
       !this.isSelect() &&
       !this.isSignoff() &&
       !this.isCheck() &&
@@ -467,7 +476,7 @@ export class JobPhaseParamComponent {
   }
 
   requestPhoto(): void {
-    if (this.disabled() || this.photoUploading()) {
+    if (this.isReadOnly() || this.photoUploading()) {
       return;
     }
 
@@ -486,6 +495,10 @@ export class JobPhaseParamComponent {
   }
 
   onSelectValueChange(value: string): void {
+    if (this.isReadOnly()) {
+      return;
+    }
+
     this.valueChanged.emit({
       param: this.param(),
       value
@@ -493,7 +506,7 @@ export class JobPhaseParamComponent {
   }
 
   selectWastageYes(): void {
-    if (this.disabled()) {
+    if (this.isReadOnly()) {
       return;
     }
 
@@ -503,7 +516,7 @@ export class JobPhaseParamComponent {
   }
 
   selectWastageNo(): void {
-    if (this.disabled()) {
+    if (this.isReadOnly()) {
       return;
     }
 
@@ -514,7 +527,7 @@ export class JobPhaseParamComponent {
   }
 
   requestWastage(): void {
-    if (this.disabled()) {
+    if (this.isReadOnly()) {
       return;
     }
 
@@ -524,6 +537,10 @@ export class JobPhaseParamComponent {
   }
 
   requestSignoff(username?: string, role?: string): void {
+    if (this.isReadOnly()) {
+      return;
+    }
+
     this.signoffRequested.emit({
       param: this.param(),
       username,
@@ -742,7 +759,7 @@ export class JobPhaseParamComponent {
   }
 
   setBooleanValue(value: 'YES' | 'NO'): void {
-    if (this.disabled()) {
+    if (this.isReadOnly()) {
       return;
     }
 

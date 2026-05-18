@@ -27,13 +27,17 @@ import {
   ParamStatus
 } from '../../../core/services/job.service';
 import { Product } from '../../../core/services/product.service';
-import { JobPhaseParamComponent } from '../job-phase-param/job-phase-param.component';
+import {
+  JobPhaseParamComponent,
+  ParamDisabledState,
+  ParamValueState
+} from '../job-phase-param/job-phase-param.component';
 import { DeviceService } from '../../../core/services/device.service';
 import { WastageComponent } from '../wastage/wastage.component';
 import { ConfigService, MachineInput } from '../../../core/services/config.service';
 import { PromptService } from '../../../core/services/prompt.service';
 
-type ParamValueState = 'disabled' | 'required' | 'complete' | 'neutral';
+type JobViewMode = 'editable' | 'viewable';
 
 type PhasePackGroup = {
   pack: string | number | null;
@@ -162,12 +166,16 @@ type PhasePackGroup = {
                 <div class="caption">Workstations</div>
                 <div class="value">{{ currentJob.product.machinery.map(i => i.name).join(' → ') }}</div>
               </div>
-            </div>
-          </div>
 
-          <div class="job-top-actions">
-            <button type="button" (click)="logout()">Log Out</button>
-            <button type="button" (click)="onSchedule()">Schedule</button>
+              <div class="job-top-actions">
+                @if (isViewableMode()) {
+                  <button type="button" (click)="onClose()">Close</button>
+                } @else {
+                  <button type="button" (click)="logout()">Log Out</button>
+                  <button type="button" (click)="onSchedule()">Schedule</button>
+                }
+              </div>
+            </div>
           </div>
         </div>
 
@@ -178,7 +186,7 @@ type PhasePackGroup = {
                 #phaseBlock
                 class="phase-block"
                 [class.phase-active]="isPhaseActive(phase)"
-                [class.phase-inactive]="!isPhaseActive(phase)">
+                [class.phase-inactive]="isPhaseVisuallyInactive(phase)">
 
                 <table class="phase-table">
                   <colgroup>
@@ -203,7 +211,7 @@ type PhasePackGroup = {
                     <tr
                       class="phase-title-row"
                       [class.phase-active]="isPhaseActive(phase)"
-                      [class.phase-inactive]="!isPhaseActive(phase)">
+                      [class.phase-inactive]="isPhaseVisuallyInactive(phase)">
                       <th [attr.colspan]="getTotalDisplayColumnsWithPack(currentJob, phase)">
                         {{ getPhaseTitle(phase) }}
                       </th>
@@ -213,7 +221,7 @@ type PhasePackGroup = {
                       <tr
                         class="special-instruction-row"
                         [class.phase-active]="isPhaseActive(phase)"
-                        [class.phase-inactive]="!isPhaseActive(phase)">
+                        [class.phase-inactive]="isPhaseVisuallyInactive(phase)">
                         <th [attr.colspan]="getTotalDisplayColumnsWithPack(currentJob, phase)">
                           <span>Special instructions: {{ phase.specialInstructions }}</span>
                         </th>
@@ -223,7 +231,7 @@ type PhasePackGroup = {
                     <tr
                       class="phase-param-header-row"
                       [class.phase-active]="isPhaseActive(phase)"
-                      [class.phase-inactive]="!isPhaseActive(phase)">
+                      [class.phase-inactive]="isPhaseVisuallyInactive(phase)">
                       @if (hasMachineColumn(phase)) {
                         <th class="machine-column">Machine</th>
                       }
@@ -290,14 +298,14 @@ type PhasePackGroup = {
                         @for (param of getDisplayNonSignParamsForPackRow(currentJob, phase, group); track $index) {
                           <td
                             class="param-column value"
-                            [class.param-disabled]="isParamDisabled(currentJob, phase, group, param)">
+                            [class.param-disabled]="isParamHardDisabled(currentJob, phase, group, param)">
                             @if (!isPlaceholderParam(param)) {
                               <job-phase-param
                                 [param]="param"
                                 [jobNumber]="currentJob.number"
                                 [jobPart]="currentJob.partNumber"
                                 [currentValue]="getParamDisplayValue(param)"
-                                [disabled]="isParamDisabled(currentJob, phase, group, param)"
+                                [disabled]="getParamDisabledState(currentJob, phase, group, param)"
                                 [machineName]="getMachineName(group.machineId)"
                                 [excludedUsernames]="getExcludedSignoffUsersForPack(group, param)"
                                 [valueState]="getParamValueState(currentJob, phase, group, param)"
@@ -315,14 +323,14 @@ type PhasePackGroup = {
                         @for (param of getDisplaySignParamsForPackRow(currentJob, phase, group); track $index) {
                           <td
                             class="signoff-column signoff-active"
-                            [class.param-disabled]="isParamDisabled(currentJob, phase, group, param)">
+                            [class.param-disabled]="isParamHardDisabled(currentJob, phase, group, param)">
                             @if (!isPlaceholderParam(param)) {
                               <job-phase-param
                                 [param]="param"
                                 [jobNumber]="currentJob.number"
                                 [jobPart]="currentJob.partNumber"
                                 [currentValue]="getParamDisplayValue(param)"
-                                [disabled]="isParamDisabled(currentJob, phase, group, param)"
+                                [disabled]="getParamDisabledState(currentJob, phase, group, param)"
                                 [machineName]="getMachineName(group.machineId)"
                                 [excludedUsernames]="getExcludedSignoffUsersForPack(group, param)"
                                 [valueState]="getParamValueState(currentJob, phase, group, param)"
@@ -356,7 +364,7 @@ type PhasePackGroup = {
                       <tr
                         class="phase-param-header-row phase-completion-header-row"
                         [class.phase-active]="isPhaseActive(phase)"
-                        [class.phase-inactive]="!isPhaseActive(phase)">
+                        [class.phase-inactive]="isPhaseVisuallyInactive(phase)">
                         @for (param of getCompletionNonSignParamsForPhase(currentJob, phase); track $index) {
                           <th class="param-column">
                             {{ param.name }}
@@ -377,13 +385,13 @@ type PhasePackGroup = {
                           @for (param of getCompletionNonSignParamsForPackRow(currentJob, phase, group); track $index) {
                             <td
                               class="param-column value"
-                              [class.param-disabled]="isParamDisabled(currentJob, phase, group, param)">
+                              [class.param-disabled]="isParamHardDisabled(currentJob, phase, group, param)">
                               <job-phase-param
                                 [param]="param"
                                 [jobNumber]="currentJob.number"
                                 [jobPart]="currentJob.partNumber"
                                 [currentValue]="getParamDisplayValue(param)"
-                                [disabled]="isParamDisabled(currentJob, phase, group, param)"
+                                [disabled]="getParamDisabledState(currentJob, phase, group, param)"
                                 [machineName]="getMachineName(group.machineId)"
                                 [excludedUsernames]="getExcludedSignoffUsersForPack(group, param)"
                                 [valueState]="getParamValueState(currentJob, phase, group, param)"
@@ -400,13 +408,13 @@ type PhasePackGroup = {
                           @for (param of getCompletionSignParamsForPackRow(currentJob, phase, group); track $index) {
                             <td
                               class="signoff-column signoff-active"
-                              [class.param-disabled]="isParamDisabled(currentJob, phase, group, param)">
+                              [class.param-disabled]="isParamHardDisabled(currentJob, phase, group, param)">
                               <job-phase-param
                                 [param]="param"
                                 [jobNumber]="currentJob.number"
                                 [jobPart]="currentJob.partNumber"
                                 [currentValue]="getParamDisplayValue(param)"
-                                [disabled]="isParamDisabled(currentJob, phase, group, param)"
+                                [disabled]="getParamDisabledState(currentJob, phase, group, param)"
                                 [machineName]="getMachineName(group.machineId)"
                                 [excludedUsernames]="getExcludedSignoffUsersForPack(group, param)"
                                 [valueState]="getParamValueState(currentJob, phase, group, param)"
@@ -519,7 +527,9 @@ export class JobComponent implements OnChanges, AfterViewInit {
   private cameraFileInputRef?: ElementRef<HTMLInputElement>;
 
   readonly job = input.required<JobWithOnePart>();
+  readonly viewMode = input<JobViewMode>('editable');
   readonly schedule = output<void>();
+  readonly close = output<void>();
 
   jobRef = '-';
   zone = '';
@@ -600,6 +610,10 @@ export class JobComponent implements OnChanges, AfterViewInit {
 
   onSchedule(): void {
     this.schedule.emit();
+  }
+
+  onClose(): void {
+    this.close.emit();
   }
 
   private async loadJobRef(): Promise<void> {
@@ -691,7 +705,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
       return 'neutral';
     }
 
-    if (this.isParamDisabled(job, phase, group, param)) {
+    if (this.getParamDisabledState(job, phase, group, param) === true) {
       return 'disabled';
     }
 
@@ -1106,6 +1120,14 @@ export class JobComponent implements OnChanges, AfterViewInit {
     );
   }
 
+  isViewableMode(): boolean {
+    return this.viewMode() === 'viewable';
+  }
+
+  isPhaseVisuallyInactive(phase: JobPartPhase): boolean {
+    return !this.isViewableMode() && !this.isPhaseActive(phase);
+  }
+
   private initialiseParamValues(): void {
     const currentJob = this.job();
 
@@ -1501,6 +1523,28 @@ export class JobComponent implements OnChanges, AfterViewInit {
         !this.isPlaceholderParam(param) &&
         this.isAwaitParamPending(param)
       );
+  }
+
+  getParamDisabledState(
+    job: JobWithOnePart,
+    phase: JobPartPhase,
+    group: PhasePackGroup,
+    currentParam: JobPartParam
+  ): ParamDisabledState {
+    if (this.isViewableMode()) {
+      return 'viewable';
+    }
+
+    return this.isParamDisabled(job, phase, group, currentParam);
+  }
+
+  isParamHardDisabled(
+    job: JobWithOnePart,
+    phase: JobPartPhase,
+    group: PhasePackGroup,
+    currentParam: JobPartParam
+  ): boolean {
+    return this.getParamDisabledState(job, phase, group, currentParam) === true;
   }
 
   isPhotoUploading(param: JobPartParam): boolean {

@@ -115,6 +115,22 @@ tbody tr:nth-child(odd) {
   background-color: #ffffff;
 }
 
+.activity-row {
+  cursor: pointer;
+}
+
+.activity-row:hover,
+.activity-row.selected {
+  background: #eaf3ff;
+}
+
+.activity-job-detail {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: #ffffff;
+}
+
 .timing-status {
   display: inline-flex;
   align-items: center;
