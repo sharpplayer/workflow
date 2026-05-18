@@ -1,7 +1,8 @@
 import { CommonModule, DatePipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { JobService, ScheduleView } from '../../../core/services/job.service';
+import { RealtimeEventsService } from '../../../core/services/realtime-events.service';
 
 @Component({
   selector: 'admin-schedule-list',
@@ -78,6 +79,8 @@ import { JobService, ScheduleView } from '../../../core/services/job.service';
 })
 export class AdminScheduleListComponent implements OnInit {
   private readonly jobService = inject(JobService);
+  private readonly realtimeEvents = inject(RealtimeEventsService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly pageSize = 50;
 
@@ -89,8 +92,18 @@ export class AdminScheduleListComponent implements OnInit {
 
   private currentToDate: string | null = null;
   private previousCursors: Array<string | null> = [];
+  private reloadTimer: ReturnType<typeof setTimeout> | null = null;
 
   async ngOnInit(): Promise<void> {
+    const unsubscribe = this.realtimeEvents.subscribeSchedule(() => {
+      this.debounceLoadCurrentPage();
+    });
+
+    this.destroyRef.onDestroy(() => {
+      unsubscribe();
+      this.clearReloadTimer();
+    });
+
     await this.loadPage(null);
   }
 
@@ -142,6 +155,22 @@ export class AdminScheduleListComponent implements OnInit {
     } finally {
       this.loading.set(false);
     }
+  }
+
+  private debounceLoadCurrentPage(): void {
+    this.clearReloadTimer();
+    this.reloadTimer = setTimeout(() => {
+      void this.loadPage(this.currentToDate);
+    }, 500);
+  }
+
+  private clearReloadTimer(): void {
+    if (this.reloadTimer == null) {
+      return;
+    }
+
+    clearTimeout(this.reloadTimer);
+    this.reloadTimer = null;
   }
 
   private addDays(date: string, days: number): string {

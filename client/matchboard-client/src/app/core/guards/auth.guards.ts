@@ -19,15 +19,16 @@ export const jobGuard: CanActivateFn = () => {
   return true;
 };
 
-export const adminGuard: CanActivateFn = () => {
+export const adminGuard: CanActivateFn = (_route, state) => {
   const device = inject(DeviceService);
   const router = inject(Router);
 
   const status = device.status();
 
-  if (!status || status.users[0].role !== 'ADMIN') {
-    router.navigate(['/login']);
-    return false;
+  if (!status || status.users.length === 0 || status.users[0].role !== 'ADMIN') {
+    return router.createUrlTree(['/login'], {
+      queryParams: { returnUrl: state.url }
+    });
   }
 
   return true;

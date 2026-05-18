@@ -1,5 +1,6 @@
-import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import { JobService, JobStatus, JobStatusLabel, ScheduledJobPhase } from '../../../core/services/job.service';
+import { ScheduleChangedEvent, RealtimeEventsService } from '../../../core/services/realtime-events.service';
 
 @Component({
   selector: 'phase-list',
@@ -83,6 +84,8 @@ export class PhaseListComponent {
   readonly phaseSelected = output<ScheduledJobPhase>();
 
   private readonly jobService = inject(JobService);
+  private readonly realtimeEvents = inject(RealtimeEventsService);
+  private readonly destroyRef = inject(DestroyRef);
 
   phases = signal<ScheduledJobPhase[]>([]);
   showRequiredByColumn = computed(() =>
@@ -94,12 +97,18 @@ export class PhaseListComponent {
 
   constructor() {
     effect(async () => {
-      const result = await this.jobService.getJobScheduledPhases(
-        this.date(),
-        this.role()
-      );
+      await this.loadPhases();
+    });
 
-      this.phases.set(result.scheduled ?? []);
+    const unsubscribe = this.realtimeEvents.subscribeSchedule(event => {
+      if (this.isRelevantScheduleEvent(event)) {
+        this.debounceLoadPhases();
+      }
+    });
+
+    this.destroyRef.onDestroy(() => {
+      unsubscribe();
+      this.clearReloadTimer();
     });
   }
 
@@ -117,6 +126,45 @@ export class PhaseListComponent {
 
   selectPhase(phase: ScheduledJobPhase): void {
     this.phaseSelected.emit(phase);
+  }
+
+  private async loadPhases(): Promise<void> {
+    const result = await this.jobService.getJobScheduledPhases(
+      this.date(),
+      this.role()
+    );
+
+    this.phases.set(result.scheduled ?? []);
+  }
+
+  private reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private debounceLoadPhases(): void {
+    this.clearReloadTimer();
+    this.reloadTimer = setTimeout(() => {
+      void this.loadPhases();
+    }, 500);
+  }
+
+  private clearReloadTimer(): void {
+    if (this.reloadTimer == null) {
+      return;
+    }
+
+    clearTimeout(this.reloadTimer);
+    this.reloadTimer = null;
+  }
+
+  private isRelevantScheduleEvent(event: ScheduleChangedEvent): boolean {
+    const roles = event.roles ?? [];
+    const role = this.role();
+
+    if (roles.length > 0 && !roles.includes(role)) {
+      return false;
+    }
+
+    const date = this.date();
+    return !date || !event.scheduledDate || event.scheduledDate === date;
   }
 
   requiredBy(phase: ScheduledJobPhase): string {

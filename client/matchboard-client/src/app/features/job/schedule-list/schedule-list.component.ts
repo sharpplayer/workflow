@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   OnInit,
   OnChanges,
   SimpleChanges,
@@ -42,6 +43,7 @@ import { UK_DATE_FORMATS } from '../../admin/admin-phase-param/admin-phase-param
 import { JobPhaseParamComponent } from '../job-phase-param/job-phase-param.component';
 import { DeviceService } from '../../../core/services/device.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/services/realtime-events.service';
 
 @Component({
   selector: 'schedule-list',
@@ -266,6 +268,8 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   private jobService = inject(JobService);
   private configService = inject(ConfigService);
   private authService = inject(AuthService);
+  private realtimeEvents = inject(RealtimeEventsService);
+  private destroyRef = inject(DestroyRef);
 
   machines = signal<MachineInput[]>([]);
   jobs = signal<ScheduledJobPartView[]>([]);
@@ -275,6 +279,7 @@ export class ScheduleListComponent implements OnInit, OnChanges {
 
   loading = signal(false);
   error = signal('');
+  private reloadTimer: ReturnType<typeof setTimeout> | null = null;
 
   rpiDialogJob = signal<ScheduledJobPartView | null>(null);
   rpiNumber = signal('');
@@ -373,6 +378,17 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   }
 
   async ngOnInit(): Promise<void> {
+    const unsubscribe = this.realtimeEvents.subscribeSchedule(event => {
+      if (this.isRelevantScheduleEvent(event)) {
+        this.debounceLoadSchedule();
+      }
+    });
+
+    this.destroyRef.onDestroy(() => {
+      unsubscribe();
+      this.clearReloadTimer();
+    });
+
     this.syncDateInput();
 
     if (this.hasMachineIdInput()) {
@@ -451,6 +467,38 @@ export class ScheduleListComponent implements OnInit, OnChanges {
     } finally {
       this.loading.set(false);
     }
+  }
+
+  private debounceLoadSchedule(): void {
+    this.clearReloadTimer();
+    this.reloadTimer = setTimeout(() => {
+      void this.loadSchedule();
+    }, 500);
+  }
+
+  private clearReloadTimer(): void {
+    if (this.reloadTimer == null) {
+      return;
+    }
+
+    clearTimeout(this.reloadTimer);
+    this.reloadTimer = null;
+  }
+
+  private isRelevantScheduleEvent(event: ScheduleChangedEvent): boolean {
+    const machineId = this.machineId() ?? this.selectedMachineId();
+
+    if (machineId == null) {
+      return false;
+    }
+
+    const machineIds = event.machineIds ?? [];
+    if (machineIds.length > 0 && !machineIds.includes(machineId)) {
+      return false;
+    }
+
+    const date = this.buildDateStringOrNull();
+    return !date || !event.scheduledDate || event.scheduledDate === date;
   }
 
   private buildDateStringOrNull(): string | null {

@@ -3,6 +3,7 @@ import { HttpErrorResponse } from "@angular/common/http";
 import { LoginComponent, LoginResult } from "../login/login.component";
 import { AuthService } from "../../../core/services/auth.service";
 import { StatusLine } from "../../../core/components/status-line/status-line.component";
+import { ActivatedRoute } from "@angular/router";
 
 @Component({
   selector: 'app-login-page',
@@ -45,6 +46,7 @@ import { StatusLine } from "../../../core/components/status-line/status-line.com
 })
 export class LoginPageComponent {
   private authService = inject(AuthService);
+  private route = inject(ActivatedRoute);
 
   readonly authError = signal('');
 
@@ -58,7 +60,11 @@ export class LoginPageComponent {
         result.role
       );
 
-      this.authService.redirectAfterLogin(status, result.username);
+      this.authService.redirectAfterLogin(
+        status,
+        result.username,
+        this.route.snapshot.queryParamMap.get('returnUrl')
+      );
     } catch (err) {
       console.error('Login failed:', err);
       this.authError.set(this.getErrorMessage(err, 'Login failed.'));

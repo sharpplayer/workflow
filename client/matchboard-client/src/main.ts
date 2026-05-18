@@ -3,13 +3,24 @@ import { bootstrapApplication } from '@angular/platform-browser';
 import { App } from './app/app';
 import { appConfig } from './app/app.config';
 
-const debugEnabled = new URLSearchParams(window.location.search).has('debug');
+const debugParams = new URLSearchParams(window.location.search);
+
+if (debugParams.has('debug')) {
+  if (debugParams.get('debug') === '0' || debugParams.get('debug') === 'false') {
+    localStorage.removeItem('matchboardDebugEnabled');
+  } else {
+    localStorage.setItem('matchboardDebugEnabled', '1');
+  }
+}
+
+let debugEnabled = localStorage.getItem('matchboardDebugEnabled') === '1';
 let debugPanel: HTMLPreElement | undefined;
 const debugLines: string[] = [];
 
 declare global {
   interface Window {
     matchboardDebug?: (message: string, detail?: unknown) => void;
+    matchboardSetDebug?: (enabled: boolean) => void;
   }
 }
 
@@ -31,24 +42,34 @@ function appendDebugMessage(message: string, detail?: unknown): void {
 
   debugLines.push('');
 
+  if (debugLines.length > 300) {
+    debugLines.splice(0, debugLines.length - 300);
+  }
+
   if (!debugPanel) {
     debugPanel = document.createElement('pre');
     debugPanel.style.cssText = [
       'position:fixed',
-      'inset:0',
+      'left:8px',
+      'bottom:8px',
       'z-index:2147483647',
       'margin:0',
-      'padding:16px',
+      'width:min(92vw,720px)',
+      'max-height:38vh',
+      'padding:10px',
       'overflow:auto',
       'white-space:pre-wrap',
-      'background:#111',
+      'background:rgba(17,17,17,0.92)',
       'color:#f5f5f5',
-      'font:14px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace'
+      'border:1px solid rgba(255,255,255,0.25)',
+      'border-radius:6px',
+      'font:11px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace'
     ].join(';');
     document.body.appendChild(debugPanel);
   }
 
   debugPanel.textContent = debugLines.join('\n');
+  debugPanel.scrollTop = debugPanel.scrollHeight;
 }
 
 function showDebugMessage(title: string, detail: unknown): void {
@@ -63,8 +84,23 @@ function showDebugMessage(title: string, detail: unknown): void {
   appendDebugMessage(title, message);
 }
 
+window.matchboardDebug = appendDebugMessage;
+window.matchboardSetDebug = (enabled: boolean): void => {
+  debugEnabled = enabled;
+
+  if (enabled) {
+    localStorage.setItem('matchboardDebugEnabled', '1');
+    appendDebugMessage('Debug mode enabled');
+    return;
+  }
+
+  localStorage.removeItem('matchboardDebugEnabled');
+  debugLines.length = 0;
+  debugPanel?.remove();
+  debugPanel = undefined;
+};
+
 if (debugEnabled) {
-  window.matchboardDebug = appendDebugMessage;
   appendDebugMessage('Debug mode enabled');
 
   window.addEventListener('error', (event) => {

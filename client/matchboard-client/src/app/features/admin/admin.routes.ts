@@ -10,6 +10,7 @@ import { AdminJobListComponent } from './admin-job-list/admin-job-list.component
 import { AdminJobActivityComponent } from './admin-job-activity/admin-job-activity.component';
 import { AdminScheduleListComponent } from './admin-schedule-list/admin-schedule-list.component';
 import { AdminScheduleMachineComponent } from './admin-schedule-machine/admin-schedule-machine.component';
+import { AdminConfigComponent } from './admin-config/admin-config.component';
 
 export const adminRoutes: Routes = [
   {
@@ -185,7 +186,7 @@ export const adminRoutes: Routes = [
       // CONFIG
       {
         path: 'config',
-        component: AdminProductsComponent, // replace with AdminConfigComponent
+        component: AdminConfigComponent,
         data: {
           title: 'Configuration',
           breadcrumb: 'Config / Settings',

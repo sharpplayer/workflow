@@ -82,7 +82,7 @@ export class AuthService {
     return fallback;
   }
 
-  redirectAfterLogin(status: DeviceStatus, username: string = '') {
+  redirectAfterLogin(status: DeviceStatus, username: string = '', returnUrl: string | null = null) {
     if (status.passwordReset) {
       return this.router.navigate(['/reset-password'], {
         queryParams: { username }
@@ -98,6 +98,10 @@ export class AuthService {
     const workstation = user.workstation;
 
     if (role === 'ADMIN') {
+      if (returnUrl?.startsWith('/admin')) {
+        return this.router.navigateByUrl(returnUrl);
+      }
+
       return this.router.navigate(['/admin'], {
         state: { username, role }
       });

@@ -62,7 +62,7 @@ For more information on using the Angular CLI, including detailed command refere
 Ctrl-Shift-P Dev Containers Run...
 
 In the prompt:
-ng serve --host 0.0.0.0 --poll 2000
+npm start -- --host 0.0.0.0 --poll 2000
 
 ## Connecting from tablet
 - Ensure server IP is reserved in router

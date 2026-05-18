@@ -2,6 +2,7 @@ import {
   AfterViewInit,
   ChangeDetectorRef,
   Component,
+  DestroyRef,
   ElementRef,
   QueryList,
   ViewChild,
@@ -36,6 +37,7 @@ import { DeviceService } from '../../../core/services/device.service';
 import { WastageComponent } from '../wastage/wastage.component';
 import { ConfigService, MachineInput } from '../../../core/services/config.service';
 import { PromptService } from '../../../core/services/prompt.service';
+import { RealtimeEventsService } from '../../../core/services/realtime-events.service';
 
 type JobViewMode = 'editable' | 'viewable';
 
@@ -504,6 +506,8 @@ export class JobComponent implements OnChanges, AfterViewInit {
   readonly deviceService = inject(DeviceService);
   private readonly configService = inject(ConfigService);
   private readonly promptService = inject(PromptService);
+  private readonly realtimeEvents = inject(RealtimeEventsService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly paramValues = signal<Record<number, string>>({});
   readonly paramStatuses = signal<Record<number, ParamStatus>>({});
@@ -535,6 +539,9 @@ export class JobComponent implements OnChanges, AfterViewInit {
   zone = '';
 
   private cameraStream?: MediaStream;
+  private unsubscribeJobEvents: (() => void) | null = null;
+  private subscribedJobEventKey: string | null = null;
+  private jobReloadTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly placeholderParam: JobPartParam = {
     partParamId: -1,
@@ -593,9 +600,17 @@ export class JobComponent implements OnChanges, AfterViewInit {
     this.scrollToActivePhase();
   }
 
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.unsubscribeJobEvents?.();
+      this.clearJobReloadTimer();
+    });
+  }
+
   async ngOnChanges(changes: SimpleChanges): Promise<void> {
     if (changes['job'] && this.job()) {
       this.initialiseParamValues();
+      this.syncJobEventSubscription();
 
       await Promise.all([
         this.loadJobRef(),
@@ -614,6 +629,67 @@ export class JobComponent implements OnChanges, AfterViewInit {
 
   onClose(): void {
     this.close.emit();
+  }
+
+  private syncJobEventSubscription(): void {
+    const currentJob = this.job();
+
+    if (!currentJob) {
+      return;
+    }
+
+    const key = `${currentJob.id}:${currentJob.part.jobPartId}`;
+    if (this.subscribedJobEventKey === key) {
+      return;
+    }
+
+    this.unsubscribeJobEvents?.();
+    this.subscribedJobEventKey = key;
+    this.unsubscribeJobEvents = this.realtimeEvents.subscribeJobPart(
+      currentJob.id,
+      currentJob.part.jobPartId,
+      event => {
+        this.debounceReloadJob(event.activePhaseId ?? undefined);
+      }
+    );
+  }
+
+  private debounceReloadJob(activePhaseId?: number): void {
+    this.clearJobReloadTimer();
+    this.jobReloadTimer = setTimeout(() => {
+      void this.reloadJob(activePhaseId);
+    }, 500);
+  }
+
+  private clearJobReloadTimer(): void {
+    if (this.jobReloadTimer == null) {
+      return;
+    }
+
+    clearTimeout(this.jobReloadTimer);
+    this.jobReloadTimer = null;
+  }
+
+  private async reloadJob(activePhaseId?: number): Promise<void> {
+    const currentJob = this.job();
+
+    if (!currentJob) {
+      return;
+    }
+
+    try {
+      const updatedJob = await this.jobService.getJobWithOnePart(
+        currentJob.id,
+        currentJob.part.jobPartId,
+        activePhaseId ?? currentJob.activePhase ?? undefined
+      );
+
+      if (updatedJob) {
+        this.jobUpdated.emit(updatedJob);
+      }
+    } catch (error) {
+      console.error('Failed to reload job after realtime event', error);
+    }
   }
 
   private async loadJobRef(): Promise<void> {

@@ -81,10 +81,14 @@ public class JobServiceImpl implements JobService {
 
     private final ConfigurationService configurationService;
 
+    private final RealtimeEventService realtimeEventService;
+
     public JobServiceImpl(DatabaseService databaseService,
-            ConfigurationService configurationService) {
+            ConfigurationService configurationService,
+            RealtimeEventService realtimeEventService) {
         this.databaseService = databaseService;
         this.configurationService = configurationService;
+        this.realtimeEventService = realtimeEventService;
     }
 
     @Override
@@ -95,18 +99,26 @@ public class JobServiceImpl implements JobService {
 
     @Override
     public Result<Job> createJob(CreateJob job) {
-        return resolveJobStatus(job.customer(), job.callOff(), job.paymentConfirmed())
+        Result<Job> result = resolveJobStatus(job.customer(), job.callOff(), job.paymentConfirmed())
                 .flatMap(jobStatus -> databaseService.createJob(job,
                         part -> getSchedulableStatus(part, jobStatus).getCode(),
                         (_, _) -> JobStatus.AWAITING.getCode(), jobStatus.getCode()));
+
+        result.ifSuccess(_ -> realtimeEventService.publishScheduleChanged(
+                uk.co.matchboard.app.model.event.ScheduleChangedEvent.all()));
+        return result;
     }
 
     @Override
     public Result<Job> updateJob(UpdateJob job) {
-        return resolveJobStatus(job.customer(), job.callOff(), job.paymentConfirmed())
+        Result<Job> result = resolveJobStatus(job.customer(), job.callOff(), job.paymentConfirmed())
                 .flatMap(jobStatus -> databaseService.updateJob(job,
                         part -> getSchedulableStatus(part, jobStatus).getCode(),
                         (_, _) -> JobStatus.AWAITING.getCode(), jobStatus.getCode()));
+
+        result.ifSuccess(_ -> realtimeEventService.publishScheduleChanged(
+                uk.co.matchboard.app.model.event.ScheduleChangedEvent.all()));
+        return result;
     }
 
     private Result<JobStatus> resolveJobStatus(Integer customerId, boolean callOff,
@@ -294,8 +306,12 @@ public class JobServiceImpl implements JobService {
 
     @Override
     public Result<Boolean> createSchedule(CreateSchedule schedule) {
-        return databaseService.createSchedule(schedule.jobParts(),
+        Result<Boolean> result = databaseService.createSchedule(schedule.jobParts(),
                 this::evaluator);
+
+        result.ifSuccess(_ -> realtimeEventService.publishScheduleChanged(
+                uk.co.matchboard.app.model.event.ScheduleChangedEvent.all()));
+        return result;
     }
 
     @Override
@@ -318,7 +334,7 @@ public class JobServiceImpl implements JobService {
 
     @Override
     public OptionalResult<JobWithOnePart> nextJob(String role) {
-        return getScheduleParamsFor(null).flatMapOptional(params -> {
+        OptionalResult<JobWithOnePart> result = getScheduleParamsFor(null).flatMapOptional(params -> {
             List<Integer> phasesToMarkDone = new ArrayList<>();
             PartPhaseKey startPhaseKey = null;
             PartPhaseKey nextJobKey = null;
@@ -381,6 +397,11 @@ public class JobServiceImpl implements JobService {
                     nextJobKey.jobPartId(), null, nextPhaseId);
         });
 
+        result.fold(job -> {
+            realtimeEventService.publishJobChanged(job);
+            return job;
+        }, _ -> null, () -> null);
+        return result;
     }
 
     @Override
@@ -400,7 +421,7 @@ public class JobServiceImpl implements JobService {
     @Override
     public OptionalResult<JobWithOnePart> signOff(PhaseSignOff completion) {
 
-        return databaseService.getJobPartParams(
+        OptionalResult<JobWithOnePart> result = databaseService.getJobPartParams(
                         completion.paramData().keySet().stream().toList()
                                 .getFirst()).flatMap(ps -> validateCanSign(ps, completion.role()))
                 .flatMapOptional(_ -> databaseService.signOff(completion.paramData(),
@@ -419,6 +440,12 @@ public class JobServiceImpl implements JobService {
                     }
                     return OptionalResult.of(j);
                 }, OptionalResult::failure, OptionalResult::empty);
+
+        result.fold(job -> {
+            realtimeEventService.publishJobChanged(job);
+            return job;
+        }, _ -> null, () -> null);
+        return result;
     }
 
     @Override
@@ -428,16 +455,22 @@ public class JobServiceImpl implements JobService {
 
     @Override
     public OptionalResult<JobWithOnePart> createRpi(int jobId, int jobPartId, String rpi) {
-        return databaseService.getJobWithOnePart(jobId, jobPartId, null, null)
+        OptionalResult<JobWithOnePart> result = databaseService.getJobWithOnePart(jobId, jobPartId, null, null)
                 .flatMap(j -> addRpi(j, rpi).fold(
                         _ -> databaseService.getJobWithOnePart(jobId, jobPartId, null, null),
                         OptionalResult::failure
                 ));
+
+        result.fold(job -> {
+            realtimeEventService.publishJobChanged(job);
+            return job;
+        }, _ -> null, () -> null);
+        return result;
     }
 
     @Override
     public OptionalResult<JobWithOnePart> createPallet(int jobId, int jobPartId, String pallet) {
-        return databaseService.getJobWithOnePart(jobId, jobPartId, null, null)
+        OptionalResult<JobWithOnePart> result = databaseService.getJobWithOnePart(jobId, jobPartId, null, null)
                 .flatMap(existingJob -> {
                     Integer activePhaseId = existingJob.part().phases().stream()
                             .filter(phase -> isPhaseStarted(JobStatus.fromCode(phase.status())))
@@ -453,11 +486,17 @@ public class JobServiceImpl implements JobService {
                                     activePhaseId
                             ));
                 });
+
+        result.fold(job -> {
+            realtimeEventService.publishJobChanged(job);
+            return job;
+        }, _ -> null, () -> null);
+        return result;
     }
 
     @Override
     public OptionalResult<JobWithOnePart> deletePallet(int jobId, int jobPartId, String pallet) {
-        return databaseService.getJobWithOnePart(jobId, jobPartId, null, null)
+        OptionalResult<JobWithOnePart> result = databaseService.getJobWithOnePart(jobId, jobPartId, null, null)
                 .flatMap(existingJob -> {
                     Integer activePhaseId = existingJob.part().phases().stream()
                             .filter(phase -> isPhaseStarted(JobStatus.fromCode(phase.status())))
@@ -473,6 +512,12 @@ public class JobServiceImpl implements JobService {
                                     activePhaseId
                             ));
                 });
+
+        result.fold(job -> {
+            realtimeEventService.publishJobChanged(job);
+            return job;
+        }, _ -> null, () -> null);
+        return result;
     }
 
     @Override

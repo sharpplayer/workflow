@@ -411,7 +411,14 @@ export class JobService {
     const activity = await firstValueFrom(
       this.http.get<JobActivityViews>(
         `${API_BASE_URL}/api/jobs/activity`,
-        { withCredentials: true }
+        {
+          params: { t: Date.now().toString() },
+          headers: {
+            'Cache-Control': 'no-cache',
+            Pragma: 'no-cache'
+          },
+          withCredentials: true
+        }
       )
     );
 

@@ -1,5 +1,5 @@
 import { CommonModule, DatePipe } from '@angular/common';
-import { Component, ElementRef, HostListener, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, OnInit, inject, signal } from '@angular/core';
 import {
   JobActivityView,
   JobService,
@@ -8,6 +8,7 @@ import {
   JobWithOnePart
 } from '../../../core/services/job.service';
 import { JobComponent } from '../../job/job/job.component';
+import { RealtimeEventsService } from '../../../core/services/realtime-events.service';
 
 @Component({
   selector: 'admin-job-activity',
@@ -100,6 +101,8 @@ export class AdminJobActivityComponent implements OnInit {
 
   private readonly jobService = inject(JobService);
   private readonly elementRef = inject(ElementRef<HTMLElement>);
+  private readonly realtimeEvents = inject(RealtimeEventsService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly activity = signal<JobActivityView[]>([]);
   readonly loading = signal(false);
@@ -107,8 +110,25 @@ export class AdminJobActivityComponent implements OnInit {
   readonly loadingJob = signal(false);
   readonly errorMessage = signal<string | null>(null);
   readonly fullscreen = signal(false);
+  private reloadTimer: ReturnType<typeof setTimeout> | null = null;
+  private fallbackRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  private pendingReload = false;
 
   async ngOnInit(): Promise<void> {
+    const unsubscribe = this.realtimeEvents.subscribeSchedule(event => {
+      if (event.affectsActivity) {
+        window.matchboardDebug?.('Activity SSE scheduling reload', event);
+        this.debounceLoadActivity();
+      }
+    });
+
+    this.destroyRef.onDestroy(() => {
+      unsubscribe();
+      this.clearReloadTimer();
+      this.clearFallbackRefresh();
+    });
+
+    this.startFallbackRefresh();
     await this.loadActivity();
   }
 
@@ -132,20 +152,94 @@ export class AdminJobActivityComponent implements OnInit {
 
   async loadActivity(): Promise<void> {
     if (this.loading()) {
+      this.pendingReload = true;
+      window.matchboardDebug?.('Activity reload deferred while loading');
       return;
     }
 
     this.loading.set(true);
+    this.pendingReload = false;
     this.errorMessage.set(null);
+    window.matchboardDebug?.('Activity reload started');
 
     try {
-      this.activity.set(await this.jobService.getJobActivity());
+      const activity = await this.jobService.getJobActivity();
+      this.activity.set(activity);
+      window.matchboardDebug?.('Activity reload completed', {
+        rows: activity.length,
+        activePhases: activity.map(item => ({
+          jobId: item.jobId,
+          jobPartId: item.jobPartId,
+          activePhaseName: item.activePhaseName,
+          activePhaseStatus: item.activePhaseStatus
+        }))
+      });
     } catch (error) {
       console.error('Failed to load job activity', error);
+      window.matchboardDebug?.('Activity reload failed', error);
       this.activity.set([]);
       this.errorMessage.set('Failed to load job activity.');
     } finally {
       this.loading.set(false);
+
+      if (this.pendingReload) {
+        this.pendingReload = false;
+        this.debounceLoadActivity();
+      }
+    }
+  }
+
+  private debounceLoadActivity(): void {
+    this.clearReloadTimer();
+    window.matchboardDebug?.('Activity reload debounced');
+    this.reloadTimer = setTimeout(() => {
+      void this.loadActivity();
+    }, 500);
+  }
+
+  private clearReloadTimer(): void {
+    if (this.reloadTimer == null) {
+      return;
+    }
+
+    clearTimeout(this.reloadTimer);
+    this.reloadTimer = null;
+  }
+
+  private startFallbackRefresh(): void {
+    this.clearFallbackRefresh();
+    this.fallbackRefreshTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void this.silentLoadActivity();
+      }
+    }, 15000);
+  }
+
+  private clearFallbackRefresh(): void {
+    if (this.fallbackRefreshTimer == null) {
+      return;
+    }
+
+    clearInterval(this.fallbackRefreshTimer);
+    this.fallbackRefreshTimer = null;
+  }
+
+  private async silentLoadActivity(): Promise<void> {
+    if (this.loading()) {
+      return;
+    }
+
+    try {
+      const activity = await this.jobService.getJobActivity();
+      if (JSON.stringify(activity) !== JSON.stringify(this.activity())) {
+        window.matchboardDebug?.('Activity silent refresh changed rows', {
+          rows: activity.length
+        });
+        this.activity.set(activity);
+      }
+    } catch (error) {
+      console.error('Silent activity reload failed', error);
+      window.matchboardDebug?.('Activity silent refresh failed', error);
     }
   }
 
@@ -179,6 +273,7 @@ export class AdminJobActivityComponent implements OnInit {
 
   onSelectedJobUpdated(job: JobWithOnePart): void {
     this.selectedJob.set(job);
+    this.debounceLoadActivity();
   }
 
   getStatus(status: JobStatus): string {
