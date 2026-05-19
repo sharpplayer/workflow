@@ -1,4 +1,4 @@
-import { Component, inject, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { User, UserService } from '../../../core/services/user.service';
 
@@ -22,7 +22,7 @@ import { User, UserService } from '../../../core/services/user.service';
             </tr>
           </thead>
           <tbody>
-            @for (user of users(); track user.username) {
+            @for (user of pagedUsers(); track user.username) {
               <tr (click)="edit.emit(user)">
                 <td>{{ user.username }}</td>
                 <td>{{ user.roles.join(', ') }}</td>
@@ -32,6 +32,28 @@ import { User, UserService } from '../../../core/services/user.service';
             }
           </tbody>
         </table>
+
+        <div class="pager">
+          <a
+            href=""
+            (click)="previousPage($event)"
+            [class.disabled]="currentPage() === 1 || loading()"
+            [attr.aria-disabled]="currentPage() === 1 || loading()">
+            Previous
+          </a>
+
+          <span class="page-info">
+            Showing {{ pageStart() }}-{{ pageEnd() }} of {{ users().length }} user{{ users().length === 1 ? '' : 's' }}
+          </span>
+
+          <a
+            href=""
+            (click)="nextPage($event)"
+            [class.disabled]="currentPage() === totalPages() || loading()"
+            [attr.aria-disabled]="currentPage() === totalPages() || loading()">
+            Next
+          </a>
+        </div>
       } @else {
         <div>No users found.</div>
       }
@@ -47,9 +69,41 @@ export class AdminUsersListComponent {
   readonly users = this.userService.users;
   readonly loading = signal(true);
   readonly error = signal('');
+  readonly pageSize = signal(50);
+  readonly currentPage = signal(1);
+
+  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.users().length / this.pageSize())));
+  readonly pagedUsers = computed(() => {
+    const start = (this.currentPage() - 1) * this.pageSize();
+    return this.users().slice(start, start + this.pageSize());
+  });
+  readonly pageStart = computed(() => {
+    if (this.users().length === 0) {
+      return 0;
+    }
+
+    return (this.currentPage() - 1) * this.pageSize() + 1;
+  });
+  readonly pageEnd = computed(() => Math.min(this.currentPage() * this.pageSize(), this.users().length));
 
   constructor() {
+    effect(() => {
+      if (this.currentPage() > this.totalPages()) {
+        this.currentPage.set(this.totalPages());
+      }
+    });
+
     void this.loadUsers();
+  }
+
+  previousPage(event: Event): void {
+    event.preventDefault();
+    this.currentPage.update(page => Math.max(1, page - 1));
+  }
+
+  nextPage(event: Event): void {
+    event.preventDefault();
+    this.currentPage.update(page => Math.min(this.totalPages(), page + 1));
   }
 
   async loadUsers(): Promise<void> {

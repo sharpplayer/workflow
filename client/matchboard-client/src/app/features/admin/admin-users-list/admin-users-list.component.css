@@ -1,8 +1,8 @@
-/* Container styling */
 table {
   width: 100%;
   border-collapse: collapse;
   margin-top: 1rem;
+  margin-bottom: 1rem;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
 }
 
@@ -40,6 +40,33 @@ tbody tr:hover {
 
 tbody tr {
   cursor: pointer;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 1rem;
+}
+
+.pager a {
+  color: #4a90e2;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.pager a:hover:not(.disabled) {
+  text-decoration: underline;
+}
+
+.pager a.disabled {
+  pointer-events: none;
+  color: #999;
+  text-decoration: none;
+}
+
+.page-info {
+  color: #555;
 }
 
 .status-yes {
