@@ -131,6 +131,8 @@ public interface DatabaseService {
 
     Result<List<Machine>> getAllMachines();
 
+    Result<Machine> updateMachine(int id, Machine machine);
+
     Result<List<JobView>> getJobs(Long toNumber, int count);
 
     int getMachine(String role);

@@ -90,6 +90,20 @@ export class ConfigService {
         }
     }
 
+    async updateMachine(machine: MachineInput): Promise<MachineInput> {
+        try {
+            return await firstValueFrom(
+                this.http.patch<MachineInput>(
+                    `${API_BASE_URL}/api/config/machine/${encodeURIComponent(machine.id)}`,
+                    machine,
+                    { withCredentials: true }
+                )
+            );
+        } catch (err) {
+            throw new Error(this.getErrorMessage(err, 'Failed to update machine.'));
+        }
+    }
+
     async addItem(configItem: string, body: any): Promise<ConfigItem> {
         const res = await firstValueFrom(
             this.http.post<ConfigItem>(

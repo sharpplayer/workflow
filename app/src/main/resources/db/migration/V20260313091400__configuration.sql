@@ -22,6 +22,8 @@ VALUES ('ROLES', 'string[]',
        ('NEXTJOB', 'int', '20000'),
        ('DATA', 'string', 'C:\data\'),
        ('WASTAGEREASON', 'string[]',
-        '1=Mechanical Handling,2=Setter Procedure Error,3=Machine Mechanical Breakdown,4=Tool Worn or Damaged,5=Feeder/Flipper Handling Error,6=Faulty Gun/Pump,7=Dirt in Paint,8=Handling From Rack to Stack,9=Shrink Wrap Gun Too Near Material,0=Other');
+        '1=Mechanical Handling,2=Setter Procedure Error,3=Machine Mechanical Breakdown,4=Tool Worn or Damaged,5=Feeder/Flipper Handling Error,6=Faulty Gun/Pump,7=Dirt in Paint,8=Handling From Rack to Stack,9=Shrink Wrap Gun Too Near Material,0=Other'),
+       ('PALLETNAMEFORMAT', 'string', '{LETTER}'),
+       ('MAJORPROFILESETUPPROFILES', 'string[]', 'FLEXIBOARD');
 ;
 

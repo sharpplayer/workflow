@@ -3,26 +3,42 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ProductView, ProductService, ProductsResponse } from '../../../core/services/product.service';
 
+interface ValidationErrorRow {
+    item: string;
+    field: string;
+    value: string;
+    message: string;
+    raw: string;
+}
+
 @Component({
     selector: 'admin-products-list',
     standalone: true,
     imports: [CommonModule, FormsModule],
     template: `
     <div class="list-container">
-        @if (locked() || selectedProduct()) {
-            <input
-                type="text"
-                [value]="selectedProduct()?.name ?? filterText()"
-                readonly
-            />
-        } @else {
-            <input
-                type="text"
-                placeholder="Filter by name..."
-                [ngModel]="filterText()"
-                (ngModelChange)="onFilterChange($event)"
-            />
-        }
+        <div class="list-toolbar">
+            @if (locked() || selectedProduct()) {
+                <input
+                    type="text"
+                    [value]="selectedProduct()?.name ?? filterText()"
+                    readonly
+                />
+            } @else {
+                <input
+                    type="text"
+                    placeholder="Filter by name..."
+                    [ngModel]="filterText()"
+                    (ngModelChange)="onFilterChange($event)"
+                />
+            }
+
+            @if (!hasSelectionListener) {
+                <button class="reload-button" type="button" (click)="loadProducts()" [disabled]="loading()">
+                    Reload
+                </button>
+            }
+        </div>
 
         @if (loading()) {
             <div>Loading...</div>
@@ -68,18 +84,34 @@ import { ProductView, ProductService, ProductsResponse } from '../../../core/ser
                     }
                 }
 
-                @if (!hasSelectionListener && products().validationErrors) {
-                    @for (err of products().validationErrors.split(';').filter(e => e.trim() !== ''); track err) {
-                        <div class="validation-error">{{ err }}</div>
-                    }
+                @if (!hasSelectionListener && validationErrorRows().length > 0) {
+                    <div class="validation-errors" role="region" aria-label="Product validation errors">
+                        <h3>Validation errors</h3>
+                        <table class="validation-error-table">
+                            <thead>
+                                <tr>
+                                    <th>Item</th>
+                                    <th>Field</th>
+                                    <th>Value</th>
+                                    <th>Message</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (err of validationErrorRows(); track err.raw) {
+                                    <tr>
+                                        <td>{{ err.item }}</td>
+                                        <td>{{ err.field }}</td>
+                                        <td>{{ err.value }}</td>
+                                        <td>{{ err.message }}</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
                 }
             } @else {
                 <div class="error">{{ error() }}</div>
             }
-        }
-
-        @if (!hasSelectionListener) {
-            <button type="button" (click)="loadProducts()">Reload</button>
         }
     </div>
     `,
@@ -111,6 +143,7 @@ export class AdminProductListComponent {
             ? all.filter(p => p.name?.toLowerCase().includes(term))
             : (this.hasSelectionListener ? [] : all);
     });
+    validationErrorRows = computed(() => this.parseValidationErrors(this.products().validationErrors));
 
     get hasSelectionListener(): boolean {
         return this.productSelected.observed;
@@ -171,5 +204,32 @@ export class AdminProductListComponent {
         this.selectedProduct.set(null);
         this.collapsed.set(false);
         this.selectionCleared.emit();
+    }
+
+    private parseValidationErrors(errors: string): ValidationErrorRow[] {
+        return (errors ?? '')
+            .split(/;\s+(?=Bad value )/)
+            .map(error => error.trim())
+            .filter(error => error.length > 0)
+            .map(error => {
+                const parsed = /^Bad value (.*?) for (.*?) on item (.*?)\((.*)\)$/.exec(error);
+                if (!parsed) {
+                    return {
+                        item: '-',
+                        field: '-',
+                        value: '-',
+                        message: error,
+                        raw: error
+                    };
+                }
+
+                return {
+                    value: parsed[1],
+                    field: parsed[2],
+                    item: parsed[3],
+                    message: parsed[4],
+                    raw: error
+                };
+            });
     }
 }

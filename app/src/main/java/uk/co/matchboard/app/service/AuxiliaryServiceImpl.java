@@ -9,12 +9,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
+import uk.co.matchboard.app.exception.DataException;
 import uk.co.matchboard.app.functional.Result;
 import uk.co.matchboard.app.model.config.Carrier;
 import uk.co.matchboard.app.model.config.ConfigResponse;
 import uk.co.matchboard.app.model.config.CreateCarrier;
 import uk.co.matchboard.app.model.config.Customer;
 import uk.co.matchboard.app.model.config.KeyValuePair;
+import uk.co.matchboard.app.model.product.Machine;
 import uk.co.matchboard.app.model.sage.SageCustomer;
 
 @Service
@@ -54,6 +56,29 @@ public class AuxiliaryServiceImpl implements AuxiliaryService {
     public Result<ConfigResponse> getMachines() {
         return databaseService.getAllMachines()
                 .map(list -> new ConfigResponse(CONFIG_MACHINE, list, "machine[]"));
+    }
+
+    @Override
+    public Result<Machine> updateMachine(int id, Machine machine) {
+        if (machine.name() == null || machine.name().trim().isEmpty()) {
+            return Result.failure(new DataException("Machine name is required"));
+        }
+
+        if (machine.thicknessSetup() < 0 || machine.edgeSetup() < 0 || machine.pitchSetup() < 0
+                || machine.profileSetup() < 0 || machine.majorProfileSetup() < 0) {
+            return Result.failure(new DataException(
+                    "Machine setup times must be zero or greater"));
+        }
+
+        return databaseService.updateMachine(id, new Machine(
+                id,
+                machine.name().trim(),
+                machine.thicknessSetup(),
+                machine.edgeSetup(),
+                machine.pitchSetup(),
+                machine.profileSetup(),
+                machine.majorProfileSetup()
+        ));
     }
 
     private Result<Customer> createCustomer(SageCustomer customer) {

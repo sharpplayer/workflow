@@ -28,7 +28,7 @@ import { AdminUsersListComponent } from "../admin-users-list/admin-users-list.co
   `,
     styles: [`
         .user-container {
-            max-width: 960px;
+            width: 100%;
         }
     `]
 })

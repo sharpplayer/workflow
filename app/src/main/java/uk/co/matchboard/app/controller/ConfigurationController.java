@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import uk.co.matchboard.app.exception.ExceptionHandler;
 import uk.co.matchboard.app.model.config.Config;
 import uk.co.matchboard.app.model.config.CreateCarrier;
+import uk.co.matchboard.app.model.product.Machine;
 import uk.co.matchboard.app.service.AuxiliaryService;
 import uk.co.matchboard.app.service.AuxiliaryServiceImpl;
 import uk.co.matchboard.app.service.ConfigurationService;
@@ -76,6 +77,13 @@ public class ConfigurationController {
         };
         return result.fold(d -> ResponseEntity.ok().body(d),
                 ExceptionHandler::toResponse);
+    }
+
+    @PatchMapping("config/machine/{id}")
+    public ResponseEntity<?> updateMachine(@PathVariable int id,
+            @RequestBody Machine machine) {
+        return auxiliaryService.updateMachine(id, machine)
+                .fold(d -> ResponseEntity.ok().body(d), ExceptionHandler::toResponse);
     }
 
     @PostMapping("config/carrier")

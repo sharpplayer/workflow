@@ -1,3 +1,0 @@
-INSERT INTO configuration (id, type, value)
-VALUES ('MAJORPROFILESETUPPROFILES', 'string[]', 'FLEXIBOARD')
-ON CONFLICT (id) DO NOTHING;

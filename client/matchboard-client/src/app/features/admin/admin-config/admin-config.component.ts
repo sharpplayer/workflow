@@ -14,6 +14,7 @@ interface BuildInfo {
 type ConfigTab = 'list' | 'machine' | 'about';
 type ConfigMode = 'list' | 'new' | 'edit';
 type ConfigType = 'int' | 'string' | 'string[]' | 'colour[]';
+type MachineFormField = keyof Omit<MachineInput, 'id'>;
 
 interface ConfigForm {
   name: string;
@@ -139,22 +140,93 @@ interface ConfigForm {
                 <th>Pitch</th>
                 <th>Profile</th>
                 <th>Major Profile</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               @for (machine of machines(); track machine.id) {
                 <tr>
                   <td>{{ machine.id }}</td>
-                  <td>{{ machine.name }}</td>
-                  <td>{{ machine.thicknessSetup }}</td>
-                  <td>{{ machine.edgeSetup }}</td>
-                  <td>{{ machine.pitchSetup }}</td>
-                  <td>{{ machine.profileSetup }}</td>
-                  <td>{{ machine.majorProfileSetup }}</td>
+                  @if (editingMachineId() === machine.id) {
+                    <td>
+                      <input
+                        class="table-input"
+                        type="text"
+                        [ngModel]="machineForm().name"
+                        (ngModelChange)="updateMachineForm('name', $event)"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        class="table-input number-input"
+                        type="number"
+                        min="0"
+                        [ngModel]="machineForm().thicknessSetup"
+                        (ngModelChange)="updateMachineForm('thicknessSetup', $event)"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        class="table-input number-input"
+                        type="number"
+                        min="0"
+                        [ngModel]="machineForm().edgeSetup"
+                        (ngModelChange)="updateMachineForm('edgeSetup', $event)"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        class="table-input number-input"
+                        type="number"
+                        min="0"
+                        [ngModel]="machineForm().pitchSetup"
+                        (ngModelChange)="updateMachineForm('pitchSetup', $event)"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        class="table-input number-input"
+                        type="number"
+                        min="0"
+                        [ngModel]="machineForm().profileSetup"
+                        (ngModelChange)="updateMachineForm('profileSetup', $event)"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        class="table-input number-input"
+                        type="number"
+                        min="0"
+                        [ngModel]="machineForm().majorProfileSetup"
+                        (ngModelChange)="updateMachineForm('majorProfileSetup', $event)"
+                      />
+                    </td>
+                    <td>
+                      <div class="table-actions">
+                        <button type="button" [disabled]="savingMachine()" (click)="cancelMachineEdit()">Cancel</button>
+                        <button type="button" [disabled]="savingMachine()" (click)="saveMachine()">
+                          {{ savingMachine() ? 'Saving...' : 'Save' }}
+                        </button>
+                      </div>
+                    </td>
+                  } @else {
+                    <td>{{ machine.name }}</td>
+                    <td>{{ machine.thicknessSetup }}</td>
+                    <td>{{ machine.edgeSetup }}</td>
+                    <td>{{ machine.pitchSetup }}</td>
+                    <td>{{ machine.profileSetup }}</td>
+                    <td>{{ machine.majorProfileSetup }}</td>
+                    <td>
+                      <button type="button" [disabled]="savingMachine()" (click)="editMachine(machine)">Edit</button>
+                    </td>
+                  }
                 </tr>
               }
             </tbody>
           </table>
+          @if (machineFormError()) {
+            <div class="form-error machine-error" role="alert">{{ machineFormError() }}</div>
+          }
         }
       }
 
@@ -304,13 +376,23 @@ interface ConfigForm {
 
     .config-form input,
     .config-form select,
-    .config-form textarea {
+    .config-form textarea,
+    .table-input {
       box-sizing: border-box;
       width: 100%;
       padding: 0.45rem 0.6rem;
       border: 1px solid #bfc7d1;
       border-radius: 4px;
       font: inherit;
+    }
+
+    .number-input {
+      min-width: 5.5rem;
+    }
+
+    .table-actions {
+      display: flex;
+      gap: 0.4rem;
     }
 
     .config-form textarea {
@@ -356,6 +438,11 @@ interface ConfigForm {
       border-radius: 4px;
       background: #fceeee;
     }
+
+    .machine-error {
+      margin-top: 0.75rem;
+      max-width: 720px;
+    }
   `
 })
 export class AdminConfigComponent implements OnInit {
@@ -377,9 +464,13 @@ export class AdminConfigComponent implements OnInit {
   readonly formError = signal<string | null>(null);
   readonly loadingConfig = signal(true);
   readonly savingConfig = signal(false);
+  readonly savingMachine = signal(false);
   readonly debugEnabled = signal(localStorage.getItem('matchboardDebugEnabled') === '1');
   readonly machines = signal<MachineInput[]>([]);
   readonly configs = signal<RawConfig[]>([]);
+  readonly editingMachineId = signal<number | null>(null);
+  readonly machineForm = signal<MachineInput>(this.emptyMachineForm());
+  readonly machineFormError = signal<string | null>(null);
 
   readonly canSaveConfig = computed(() => {
     const form = this.configForm();
@@ -481,6 +572,53 @@ export class AdminConfigComponent implements OnInit {
     window.matchboardSetDebug?.(enabled);
   }
 
+  editMachine(machine: MachineInput): void {
+    this.machineFormError.set(null);
+    this.editingMachineId.set(machine.id);
+    this.machineForm.set({ ...machine });
+  }
+
+  cancelMachineEdit(): void {
+    this.machineFormError.set(null);
+    this.editingMachineId.set(null);
+    this.machineForm.set(this.emptyMachineForm());
+  }
+
+  updateMachineForm(field: MachineFormField, value: string | number): void {
+    this.machineFormError.set(null);
+    this.machineForm.update(form => ({
+      ...form,
+      [field]: field === 'name' ? String(value) : Number(value)
+    }));
+  }
+
+  async saveMachine(): Promise<void> {
+    const validationError = this.validateMachineForm();
+    if (validationError) {
+      this.machineFormError.set(validationError);
+      return;
+    }
+
+    this.savingMachine.set(true);
+    this.machineFormError.set(null);
+
+    try {
+      const saved = await this.configService.updateMachine({
+        ...this.machineForm(),
+        name: this.machineForm().name.trim()
+      });
+
+      this.machines.update(machines => machines.map(machine =>
+        machine.id === saved.id ? saved : machine
+      ));
+      this.cancelMachineEdit();
+    } catch (err) {
+      this.machineFormError.set(err instanceof Error ? err.message : 'Failed to update machine.');
+    } finally {
+      this.savingMachine.set(false);
+    }
+  }
+
   private async loadBuildInfo(): Promise<void> {
     try {
       this.buildInfo.set(await firstValueFrom(
@@ -538,6 +676,37 @@ export class AdminConfigComponent implements OnInit {
       type: 'string',
       value: ''
     };
+  }
+
+  private emptyMachineForm(): MachineInput {
+    return {
+      id: 0,
+      name: '',
+      thicknessSetup: 0,
+      edgeSetup: 0,
+      pitchSetup: 0,
+      profileSetup: 0,
+      majorProfileSetup: 0
+    };
+  }
+
+  private validateMachineForm(): string | null {
+    const form = this.machineForm();
+    if (form.name.trim() === '') {
+      return 'Machine name is required.';
+    }
+
+    const values = [
+      form.thicknessSetup,
+      form.edgeSetup,
+      form.pitchSetup,
+      form.profileSetup,
+      form.majorProfileSetup
+    ];
+
+    return values.every(value => Number.isInteger(value) && value >= 0)
+      ? null
+      : 'Machine setup times must be whole numbers of zero or greater.';
   }
 
   private toConfigType(value: string): ConfigType {

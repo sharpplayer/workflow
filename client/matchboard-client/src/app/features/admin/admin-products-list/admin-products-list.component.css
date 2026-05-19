@@ -1,3 +1,41 @@
+.list-container {
+  width: 100%;
+}
+
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.list-toolbar input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.reload-button {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 4px;
+  background-color: #4a90e2;
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reload-button:hover:not(:disabled) {
+  background-color: #357abd;
+}
+
+.reload-button:disabled {
+  background-color: #a0c4e8;
+  cursor: not-allowed;
+}
+
 /* Container styling */
 table {
   width: 100%;
@@ -82,4 +120,48 @@ div[ng-reflect-ng-if="true"] {
 .status-no {
   font-weight: bold;
   color: #d9534f;
+}
+
+.error {
+  margin-top: 1rem;
+  padding: 10px 12px;
+  border: 1px solid #f0b7b7;
+  border-radius: 4px;
+  background: #fff5f5;
+  color: #a94442;
+}
+
+.validation-errors {
+  margin-top: 1rem;
+}
+
+.validation-errors h3 {
+  margin: 0 0 0.5rem;
+  color: #a94442;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.validation-error-table {
+  margin-top: 0;
+  border: 1px solid #f0b7b7;
+  box-shadow: none;
+}
+
+.validation-error-table thead {
+  background-color: #d9534f;
+}
+
+.validation-error-table th,
+.validation-error-table td {
+  vertical-align: top;
+}
+
+.validation-error-table tbody {
+  max-height: 480px;
+  overflow: auto;
+}
+
+.validation-error-table tbody tr:hover {
+  background-color: #fff0f0;
 }

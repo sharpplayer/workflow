@@ -1215,6 +1215,7 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
   ): Record<number, ScheduledJob[]> {
     const map: Record<number, ScheduledJob[]> = {};
     const firstStart = logicalRanges.length ? logicalRanges[0].end : 0;
+    const scheduleDayStart = this.getScheduleDayStart();
     const cursor = new Map<number, number>();
 
     for (const machine of machines) {
@@ -1231,8 +1232,12 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
         ? map[machineId][map[machineId].length - 1]
         : null;
 
-      const lockedStart = job.locked ? this.getMinuteOfDay(job.plannedStart) : null;
-      const lockedEnd = job.locked ? this.getMinuteOfDay(job.plannedFinish) : null;
+      const lockedStart = job.locked
+        ? this.getMinuteOffsetFromScheduleDay(job.plannedStart, scheduleDayStart)
+        : null;
+      const lockedEnd = job.locked
+        ? this.getMinuteOffsetFromScheduleDay(job.plannedFinish, scheduleDayStart)
+        : null;
       const durationInfo = job.locked
         ? {
             setupMinutes: job.setupMinutes ?? 0,
@@ -1858,12 +1863,21 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
       .toISOString();
   }
 
-  private getMinuteOfDay(value: string | Date | null | undefined): number | null {
+  private getScheduleDayStart(): Moment {
+    return (this.selectedScheduleDateSig() ?? this.recommendedScheduleDate())
+      .clone()
+      .startOf('day');
+  }
+
+  private getMinuteOffsetFromScheduleDay(
+    value: string | Date | null | undefined,
+    scheduleDayStart: Moment
+  ): number | null {
     if (!value) return null;
 
     const parsed = moment(value);
     if (!parsed.isValid()) return null;
 
-    return this.clampMinute(parsed.hours() * 60 + parsed.minutes());
+    return this.clampMinute(Math.round(parsed.diff(scheduleDayStart, 'minutes', true)));
   }
 }

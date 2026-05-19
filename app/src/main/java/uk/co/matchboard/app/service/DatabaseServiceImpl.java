@@ -415,6 +415,39 @@ public class DatabaseServiceImpl implements DatabaseService {
     @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
             backoff = @Backoff(delay = 500, multiplier = 2.0))
     @Override
+    public Result<Machine> updateMachine(int id, Machine machine) {
+        return TryUtils.tryCatch(() -> {
+            int updated = outerDsl.update(MACHINES)
+                    .set(MACHINES.NAME, machine.name())
+                    .set(MACHINES.THICKNESS_SETUP, machine.thicknessSetup())
+                    .set(MACHINES.EDGE_SETUP, machine.edgeSetup())
+                    .set(MACHINES.PITCH_SETUP, machine.pitchSetup())
+                    .set(MACHINES.PROFILE_SETUP, machine.profileSetup())
+                    .set(MACHINES.MAJOR_PROFILE_SETUP, machine.majorProfileSetup())
+                    .where(MACHINES.ID.eq(id))
+                    .execute();
+
+            if (updated != 1) {
+                throw new DataException("Machine " + id + " not found");
+            }
+
+            MACHINES_BY_ID = null;
+
+            return new Machine(
+                    id,
+                    machine.name(),
+                    machine.thicknessSetup(),
+                    machine.edgeSetup(),
+                    machine.pitchSetup(),
+                    machine.profileSetup(),
+                    machine.majorProfileSetup()
+            );
+        });
+    }
+
+    @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
+            backoff = @Backoff(delay = 500, multiplier = 2.0))
+    @Override
     public Result<List<JobView>> getJobs(Long toNumber, int count) {
         return TryUtils.tryCatch(() ->
                 outerDsl.selectFrom(JOB)
