@@ -5,7 +5,7 @@ import { API_BASE_URL } from '../../app.config';
 
 export interface SessionView {
   user: string;
-  role: string;
+  roles: string[];
   workstation: number;
 }
 

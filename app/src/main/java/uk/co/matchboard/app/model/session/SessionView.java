@@ -1,5 +1,7 @@
 package uk.co.matchboard.app.model.session;
 
-public record SessionView(String user, String role, int workstation) {
+import java.util.List;
+
+public record SessionView(String user, List<String> roles, int workstation) {
 
 }

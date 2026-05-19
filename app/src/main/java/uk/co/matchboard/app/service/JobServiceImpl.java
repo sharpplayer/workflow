@@ -259,17 +259,20 @@ public class JobServiceImpl implements JobService {
                             .collect(Collectors.toMap(Machine::id, Machine::name));
 
                     LinkedHashMap<PartPhaseKey, List<ScheduledJobPartParam>> groups = schedule.params().stream()
-                            .sorted(Comparator.comparing(r -> {
-                                ScheduleSummary s = summary.get(r.jobPartId());
+                            .sorted(Comparator
+                                    .comparing((ScheduledJobPartParam r) ->
+                                            r.phaseStatus() == JobStatus.COMPLETED.getCode() ? 1 : 0)
+                                    .thenComparing(r -> {
+                                        ScheduleSummary s = summary.get(r.jobPartId());
 
-                                if (s == null) {
-                                    return OffsetDateTime.MAX;
-                                }
+                                        if (s == null) {
+                                            return OffsetDateTime.MAX;
+                                        }
 
-                                return r.status() == JobStatus.COMPLETED.getCode()
-                                        ? s.minPlannedTime()
-                                        : s.maxPlannedTime();
-                            }))
+                                        return r.phaseStatus() == JobStatus.COMPLETED.getCode()
+                                                ? s.minPlannedTime()
+                                                : s.maxPlannedTime();
+                                    }))
                             .collect(Collectors.groupingBy(
                                     r -> new PartPhaseKey(
                                             r.jobId(),
@@ -301,7 +304,18 @@ public class JobServiceImpl implements JobService {
     }
 
     private boolean isForRole(String config, String role) {
-        return config.contains("(" + role + ")");
+        return getRequestedRoles(role).stream().anyMatch(r -> config.contains("(" + r + ")"));
+    }
+
+    private List<String> getRequestedRoles(String role) {
+        if (role == null || role.isBlank()) {
+            return List.of();
+        }
+
+        return List.of(role.split(",")).stream()
+                .map(String::trim)
+                .filter(r -> !r.isEmpty())
+                .toList();
     }
 
     @Override

@@ -28,6 +28,8 @@ export interface LoginOptions {
   roles: string[];
 }
 
+const ALL_NON_WORKSTATION_ROLES = 'All Non Workstation Roles';
+
 export interface LoginResult {
   username: string;
   credential: string;
@@ -116,7 +118,7 @@ export interface LoginResult {
               }
 
               @for (role of availableRoles(); track $index) {
-                <option [value]="role">{{ role }}</option>
+                <option [value]="role">{{ getRoleLabel(role) }}</option>
               }
             </select>
           </div>
@@ -294,7 +296,7 @@ export class LoginComponent {
         } else if (roles.length === 0) {
           this.selectedRole.set('');
         } else if (!currentRole || !roles.includes(currentRole)) {
-          this.selectedRole.set(roles[0]);
+          this.selectedRole.set(this.getDefaultRole(roles));
         }
 
         if (!options.options.includes('pin') && this.isPin()) {
@@ -330,6 +332,16 @@ export class LoginComponent {
 
     this.optionsErrorMsg.set('');
     this.selectedRole.set(value);
+  }
+
+  getRoleLabel(role: string): string {
+    return role === ALL_NON_WORKSTATION_ROLES ? 'All Non Workstation Roles' : role;
+  }
+
+  private getDefaultRole(roles: string[]): string {
+    return roles.includes(ALL_NON_WORKSTATION_ROLES)
+      ? ALL_NON_WORKSTATION_ROLES
+      : roles[0];
   }
 
   submit(): void {

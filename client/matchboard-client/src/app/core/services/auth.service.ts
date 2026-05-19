@@ -25,11 +25,11 @@ export class AuthService {
     const users = status?.users ?? [];
 
     return users
-      .map(user => ({
+      .flatMap(user => (user.roles ?? []).map(role => ({
         username: user.user?.trim() ?? '',
-        role: user.role?.trim() ?? ''
-      }))
-      .filter(user => !!user.username);
+        role: role?.trim() ?? ''
+      })))
+      .filter(user => !!user.username && !!user.role);
   });
 
   async registerSession(
@@ -94,10 +94,11 @@ export class AuthService {
     }
 
     const user = status.users[0];
-    const role = user.role;
+    const roles = user.roles ?? [];
+    const role = roles[0] ?? '';
     const workstation = user.workstation;
 
-    if (role === 'ADMIN') {
+    if (roles.includes('ADMIN')) {
       if (returnUrl?.startsWith('/admin')) {
         return this.router.navigateByUrl(returnUrl);
       }
@@ -114,7 +115,7 @@ export class AuthService {
     }
 
     return this.router.navigate(['/job'], {
-      state: { username, role }
+      state: { username, role: roles.join(',') }
     });
   }
 

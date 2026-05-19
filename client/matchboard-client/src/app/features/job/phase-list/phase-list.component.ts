@@ -157,9 +157,12 @@ export class PhaseListComponent {
 
   private isRelevantScheduleEvent(event: ScheduleChangedEvent): boolean {
     const roles = event.roles ?? [];
-    const role = this.role();
+    const selectedRoles = this.role()
+      .split(',')
+      .map(role => role.trim())
+      .filter(role => role.length > 0);
 
-    if (roles.length > 0 && !roles.includes(role)) {
+    if (roles.length > 0 && !selectedRoles.some(role => roles.includes(role))) {
       return false;
     }
 

@@ -31,6 +31,7 @@ import static uk.co.matchboard.generated.Tables.WASTAGE;
 import jakarta.annotation.Nonnull;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -2384,6 +2385,24 @@ public class DatabaseServiceImpl implements DatabaseService {
                                     )
                             );
 
+            Condition jobPartStatusCondition = JOB_PART.STATUS.in(
+                    JobStatus.SCHEDULED.getCode(),
+                    JobStatus.READY.getCode(),
+                    JobStatus.STARTED.getCode()
+            );
+
+            if (to != null) {
+                jobPartStatusCondition = jobPartStatusCondition.or(
+                        JOB_PART.STATUS.eq(JobStatus.COMPLETED.getCode())
+                                .and(DSL.exists(
+                                        DSL.selectOne()
+                                                .from(JOB_PART_OPERATION)
+                                                .where(JOB_PART_OPERATION.JOB_PART_ID.eq(JOB_PART.ID))
+                                                .and(JOB_PART_OPERATION.SCHEDULED_FOR_DATE.eq(to))
+                                ))
+                );
+            }
+
             var paramList = outerDsl.select(
                             JOB.ID,
                             JOB.NUMBER,
@@ -2416,11 +2435,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .join(PHASE).on(PHASE.ID.eq(JOB_PART_PHASES.PHASE_ID))
                     .leftJoin(JOB_PART_PARAMS)
                     .on(JOB_PART_PARAMS.JOB_PART_PHASE_ID.eq(JOB_PART_PHASES.ID))
-                    .where(JOB_PART.STATUS.in(
-                            JobStatus.SCHEDULED.getCode(),
-                            JobStatus.READY.getCode(),
-                            JobStatus.STARTED.getCode()
-                    ))
+                    .where(jobPartStatusCondition)
                     .and(JOB_PART.ID.in(summary.keySet()))
                     .orderBy(
                             JOB_PART_PHASES.PHASE_NUMBER,
@@ -2456,6 +2471,17 @@ public class DatabaseServiceImpl implements DatabaseService {
         return TryUtils.tryCatch(() -> {
             LocalDate effectiveToDate = toDate == null ? LocalDate.now() : toDate;
             LocalDate effectiveFromDate = effectiveToDate.minusDays(Math.max(0, lookbackDays));
+            OffsetDateTime completedFrom = effectiveToDate.atStartOfDay(ZoneId.systemDefault())
+                    .toOffsetDateTime();
+            OffsetDateTime completedTo = effectiveToDate.plusDays(1)
+                    .atStartOfDay(ZoneId.systemDefault())
+                    .toOffsetDateTime();
+            Condition scheduledInRange = JOB_PART_OPERATION.SCHEDULED_FOR_DATE.between(
+                    effectiveFromDate,
+                    effectiveToDate
+            );
+            Condition completedToday = JOB_PART.COMPLETED_AT.ge(completedFrom)
+                    .and(JOB_PART.COMPLETED_AT.lt(completedTo));
             Field<String> activePhaseName = field(
                     DSL.select(PHASE.DESCRIPTION)
                             .from(JOB_PART_PHASES)
@@ -2510,11 +2536,12 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .on(JOB_PART_OPERATION.JOB_PART_ID.eq(JOB_PART.ID))
                     .join(JOB)
                     .on(JOB_PART.JOB_ID.eq(JOB.ID))
-                    .where(JOB_PART_OPERATION.SCHEDULED_FOR_DATE.between(
-                            effectiveFromDate,
-                            effectiveToDate
-                    ))
-                    .and(JOB_PART.STATUS.ne(JobStatus.COMPLETED.getCode()))
+                    .where(scheduledInRange.or(completedToday))
+                    .and(
+                            JOB_PART.STATUS.ne(JobStatus.COMPLETED.getCode())
+                                    .or(JOB_PART_OPERATION.SCHEDULED_FOR_DATE.eq(effectiveToDate))
+                                    .or(completedToday)
+                    )
                     .groupBy(
                             JOB.ID,
                             JOB.NUMBER,
@@ -2525,6 +2552,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                             JOB_PART.STATUS
                     )
                     .orderBy(
+                            DSL.when(JOB_PART.STATUS.eq(JobStatus.COMPLETED.getCode()), 1)
+                                    .otherwise(0),
                             min(JOB_PART_OPERATION.SCHEDULED_FOR_DATE).asc(),
                             min(JOB_PART_OPERATION.MACHINE_QUEUE_POSITION).asc(),
                             JOB.NUMBER.desc(),
@@ -2567,8 +2596,14 @@ public class DatabaseServiceImpl implements DatabaseService {
             }
             if (fromDate == null) {
                 condition = condition.and(
-                        JOB_PART_OPERATION.STATUS.in(JobStatus.SCHEDULED.getCode(),
-                                JobStatus.STARTED.getCode(), JobStatus.READY.getCode()));
+                        JOB_PART_OPERATION.STATUS.in(
+                                        JobStatus.SCHEDULED.getCode(),
+                                        JobStatus.STARTED.getCode(),
+                                        JobStatus.READY.getCode())
+                                .or(
+                                        JOB_PART_OPERATION.STATUS.eq(JobStatus.COMPLETED.getCode())
+                                                .and(JOB_PART_OPERATION.SCHEDULED_FOR_DATE.eq(toDate))
+                                ));
             }
 
             var x = outerDsl
@@ -2616,6 +2651,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .on(JOB_PART.PRODUCT_ID.eq(PRODUCTS.ID))
                     .where(condition)
                     .orderBy(
+                            DSL.when(JOB_PART_OPERATION.STATUS.eq(JobStatus.COMPLETED.getCode()), 1)
+                                    .otherwise(0),
                             JOB_PART_OPERATION.SCHEDULED_FOR_DATE.asc(),
                             JOB_PART_OPERATION.MACHINE_ID.asc(),
                             JOB_PART_OPERATION.MACHINE_QUEUE_POSITION.asc(),

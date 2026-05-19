@@ -1,6 +1,7 @@
 package uk.co.matchboard.app.service;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -35,7 +36,7 @@ public class SessionServiceImpl implements SessionService {
 
         }
         return new SessionUsers(sessions.stream().map(Session::getView).toList(),
-                sessions.stream().toList().getFirst().role());
+                sessions.stream().toList().getFirst().roles().getFirst());
 
     }
 
@@ -48,16 +49,37 @@ public class SessionServiceImpl implements SessionService {
             String role) {
         endSession(deviceId, user);
         return userService.login(user, password, role).flatMap(u -> {
-            var newSession = new Session(user, Instant.now().plusSeconds(60 * 30), role,
-                    u.passwordReset(), databaseService.getMachine(role));
+            List<String> sessionRoles = getSessionRoles(u.roles(), role);
+            var newSession = new Session(user, Instant.now().plusSeconds(60 * 30), sessionRoles,
+                    u.passwordReset(), getSessionWorkstation(sessionRoles));
             return addSession(deviceId, newSession);
         });
+    }
+
+    private List<String> getSessionRoles(List<String> userRoles, String selectedRole) {
+        if (!UserServiceImpl.LOGIN_ALL_NON_WORKSTATION_ROLES.equals(selectedRole)) {
+            return List.of(selectedRole);
+        }
+
+        return userRoles.stream()
+                .filter(role -> !UserServiceImpl.LOGIN_ADMIN.equals(role))
+                .filter(role -> databaseService.getMachine(role) == 0)
+                .sorted()
+                .toList();
+    }
+
+    private int getSessionWorkstation(List<String> sessionRoles) {
+        if (sessionRoles.size() != 1) {
+            return 0;
+        }
+
+        return databaseService.getMachine(sessionRoles.getFirst());
     }
 
     private Result<Session> addSession(String deviceId, Session session) {
         var sessions = getSessionsOn(deviceId);
 
-        if (UserServiceImpl.LOGIN_ADMIN.equals(session.role())) {
+        if (session.roles().contains(UserServiceImpl.LOGIN_ADMIN)) {
             sessions.clear();
             sessions.put(session.userId(), session);
             return Result.of(session);

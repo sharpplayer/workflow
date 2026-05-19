@@ -24,6 +24,7 @@ import uk.co.matchboard.app.model.user.Users;
 public class UserServiceImpl implements UserService {
 
     public static final String LOGIN_ADMIN = "ADMIN";
+    public static final String LOGIN_ALL_NON_WORKSTATION_ROLES = "All Non Workstation Roles";
     public static final String CONFIG_OPERATOR = "OPERATOR";
 
     private static final String LOGIN_OPT_PASSWORD = "password";
@@ -69,6 +70,10 @@ public class UserServiceImpl implements UserService {
             if (data.enabled()) {
                 if (!passwordEncoder.matches(password, data.passwordHash())) {
                     return Result.failure(new InvalidUserException());
+                }
+                if (LOGIN_ALL_NON_WORKSTATION_ROLES.equals(role)
+                        && getNonWorkstationRoles(data.roles()).size() > 1) {
+                    return Result.of(data);
                 }
                 if (!data.roles().contains(role)) {
                     return Result.failure(new InvalidUserException());
@@ -195,13 +200,13 @@ public class UserServiceImpl implements UserService {
     }
 
     @Nonnull
-    private static Function<User, LoginOptions> getUserLoginOptionsFunction(
+    private Function<User, LoginOptions> getUserLoginOptionsFunction(
             boolean loggedInOnDevice) {
         return data -> getLoginOptions(loggedInOnDevice, data);
     }
 
     @Nonnull
-    private static LoginOptions getLoginOptions(boolean loggedInOnDevice, User data) {
+    private LoginOptions getLoginOptions(boolean loggedInOnDevice, User data) {
         List<String> opts = new ArrayList<>();
         if (data.enabled()) {
             opts.add(LOGIN_OPT_PASSWORD);
@@ -218,6 +223,20 @@ public class UserServiceImpl implements UserService {
         } else {
             opts.add(LOGIN_OPT_PASSWORD);
         }
-        return new LoginOptions(opts, data.roles());
+
+        List<String> roles = new ArrayList<>(data.roles());
+        if (getNonWorkstationRoles(data.roles()).size() > 1) {
+            roles.add(LOGIN_ALL_NON_WORKSTATION_ROLES);
+        }
+
+        return new LoginOptions(opts, roles);
+    }
+
+    private List<String> getNonWorkstationRoles(List<String> roles) {
+        return roles.stream()
+                .filter(role -> !LOGIN_ADMIN.equals(role))
+                .filter(role -> databaseService.getMachine(role) == 0)
+                .sorted()
+                .toList();
     }
 }

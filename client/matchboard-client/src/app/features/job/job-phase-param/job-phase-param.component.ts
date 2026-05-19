@@ -407,9 +407,16 @@ export class JobPhaseParamComponent {
       this.excludedUsernames().map(username => username.trim().toLowerCase())
     );
 
-    return this.deviceService.status()?.users.filter(operator =>
-      operator.role.trim().toLowerCase() === role &&
-      !excluded.has(operator.user.trim().toLowerCase())
+    return this.deviceService.status()?.users.flatMap(operator =>
+      (operator.roles ?? [])
+        .filter(operatorRole =>
+          operatorRole.trim().toLowerCase() === role &&
+          !excluded.has(operator.user.trim().toLowerCase())
+        )
+        .map(operatorRole => ({
+          user: operator.user,
+          role: operatorRole
+        }))
     ) ?? [];
   });
 

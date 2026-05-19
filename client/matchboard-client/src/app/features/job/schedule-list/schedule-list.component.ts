@@ -294,7 +294,7 @@ export class ScheduleListComponent implements OnInit, OnChanges {
       name: 'sign',
       value: null,
       valuedAt: null,
-      config: 'SIGN(' + this.deviceService.getStatus().users[0].role + ')',
+      config: 'SIGN(' + this.deviceService.getStatus().users[0].roles[0] + ')',
       status: ParamStatus.INITIALISED,
       pack: null,
       machineId: null,
