@@ -40,14 +40,20 @@ type AdminRouteData = {
 
         <nav class="admin-header-nav" aria-label="Section actions">
           @for (item of pageData().subnav ?? []; track item.label) {
-            <a
-              class="top-link"
-              [routerLink]="item.link"
-              routerLinkActive="active"
-              [routerLinkActiveOptions]="{ exact: true }"
-            >
-              {{ item.label }}
-            </a>
+            @if (item.link) {
+              <a
+                class="top-link"
+                [routerLink]="item.link"
+                routerLinkActive="active"
+                [routerLinkActiveOptions]="{ exact: true }"
+              >
+                {{ item.label }}
+              </a>
+            } @else {
+              <span class="top-link active top-link--current">
+                {{ item.label }}
+              </span>
+            }
           }
         </nav>
 
@@ -117,6 +123,7 @@ export class AdminPageComponent {
     const currentStatus = this.status();
     if (!currentStatus) return;
 
-    this.authService.logout(currentStatus.users[0].user);
+    const adminUser = currentStatus.users.find(user => user.roles.includes('ADMIN'));
+    this.authService.logout((adminUser ?? currentStatus.users[0]).user);
   }
 }

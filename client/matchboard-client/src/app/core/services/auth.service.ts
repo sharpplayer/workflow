@@ -93,12 +93,13 @@ export class AuthService {
       return this.router.navigate(['/login']);
     }
 
-    const user = status.users[0];
+    const adminUser = status.users.find(user => user.roles.includes('ADMIN'));
+    const user = adminUser ?? status.users[0];
     const roles = user.roles ?? [];
     const role = roles[0] ?? '';
     const workstation = user.workstation;
 
-    if (roles.includes('ADMIN')) {
+    if (adminUser) {
       if (returnUrl?.startsWith('/admin')) {
         return this.router.navigateByUrl(returnUrl);
       }

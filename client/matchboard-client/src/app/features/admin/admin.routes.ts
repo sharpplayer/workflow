@@ -74,7 +74,7 @@ export const adminRoutes: Routes = [
               subnav: [
                 { label: 'List', link: '/admin/jobs' },
                 { label: 'Activity', link: '/admin/jobs/activity' },
-                { label: 'Edit', link: '' }
+                { label: 'Details', link: '' }
               ]
             }
           }

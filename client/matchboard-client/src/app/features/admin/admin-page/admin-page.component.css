@@ -55,6 +55,11 @@
   font-weight: 600;
 }
 
+.top-link--current {
+  display: inline-block;
+  cursor: default;
+}
+
 .admin-header-right {
   display: flex;
   justify-content: flex-end;

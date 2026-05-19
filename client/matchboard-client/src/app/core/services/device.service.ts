@@ -63,7 +63,7 @@ export class DeviceService {
     return status;
   }
 
-  isUserLoggedIn(user: string) {
-    return this.status()?.users.filter(op => op.user === user) || false
+  isUserLoggedIn(user: string): boolean {
+    return this.status()?.users.some(op => op.user === user) ?? false;
   }
 }
