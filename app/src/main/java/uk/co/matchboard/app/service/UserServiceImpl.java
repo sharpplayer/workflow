@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import uk.co.matchboard.app.exception.DisabledUserException;
 import uk.co.matchboard.app.exception.DuplicateUserException;
 import uk.co.matchboard.app.exception.InvalidUserException;
+import uk.co.matchboard.app.exception.LastEnabledAdminException;
 import uk.co.matchboard.app.functional.OptionalResult;
 import uk.co.matchboard.app.functional.Result;
 import uk.co.matchboard.app.model.config.ConfigResponse;
@@ -144,13 +145,32 @@ public class UserServiceImpl implements UserService {
                         pinHash = null;
                         pinResetFlag = true;
                     }
-                    return databaseService.updateUser(
-                            new User(user.id(), normalizedUsername, passwordHash, pinHash, roles,
-                                    passwordReset, pinResetFlag, enabled));
+                    User updatedUser = new User(user.id(), normalizedUsername, passwordHash,
+                            pinHash, roles, passwordReset, pinResetFlag, enabled);
+                    return validateAtLeastOneEnabledAdmin(updatedUser)
+                            .flatMap(_ -> databaseService.updateUser(updatedUser));
                 },
                 Result::failure,
                 () -> Result.failure(new InvalidUserException())
         );
+    }
+
+    private Result<Boolean> validateAtLeastOneEnabledAdmin(User updatedUser) {
+        return databaseService.getUsers().flatMap(users -> {
+            boolean hasEnabledAdmin = users.stream()
+                    .map(user -> user.id() == updatedUser.id() ? updatedUser : user)
+                    .anyMatch(UserServiceImpl::isEnabledAdmin);
+
+            return hasEnabledAdmin
+                    ? Result.of(true)
+                    : Result.failure(new LastEnabledAdminException());
+        });
+    }
+
+    private static boolean isEnabledAdmin(User user) {
+        return user.enabled()
+                && user.roles() != null
+                && user.roles().contains(LOGIN_ADMIN);
     }
 
     @Override

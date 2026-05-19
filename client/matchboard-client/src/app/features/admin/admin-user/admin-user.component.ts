@@ -100,6 +100,12 @@ export interface UserForm {
           </div>
         }
 
+        @if (errorMessage()) {
+          <div class="form-error" role="alert">
+            {{ errorMessage() }}
+          </div>
+        }
+
         <div class="button-group">
           <button type="button" (click)="cancel()">Cancel</button>
           <button type="submit" [disabled]="!canSubmit()">
@@ -122,6 +128,7 @@ export class AdminUserComponent {
 
   readonly form = signal<UserForm>(this.emptyForm());
   private readonly initialForm = signal<UserForm>(this.emptyForm());
+  readonly errorMessage = signal<string | null>(null);
 
   readonly isEdit = computed(() => this.initialData() !== null);
 
@@ -190,10 +197,12 @@ export class AdminUserComponent {
   }
 
   update(field: keyof UserForm, value: string | boolean): void {
+    this.errorMessage.set(null);
     this.form.update(f => ({ ...f, [field]: value }));
   }
 
   toggleRole(roleKey: string): void {
+    this.errorMessage.set(null);
     this.form.update(f => {
       const roles = f.roles.includes(roleKey)
         ? f.roles.filter(r => r !== roleKey)
@@ -206,10 +215,16 @@ export class AdminUserComponent {
   async save(): Promise<void> {
     const value = this.form();
 
-    if (this.isEdit()) {
-      await this.userService.updateUser(value);
-    } else {
-      await this.userService.createUser(value);
+    try {
+      this.errorMessage.set(null);
+      if (this.isEdit()) {
+        await this.userService.updateUser(value);
+      } else {
+        await this.userService.createUser(value);
+      }
+    } catch (err) {
+      this.errorMessage.set(err instanceof Error ? err.message : 'Failed to save user.');
+      return;
     }
 
     const empty = this.emptyForm();
@@ -222,6 +237,7 @@ export class AdminUserComponent {
     const empty = this.emptyForm();
     this.form.set(empty);
     this.initialForm.set(empty);
+    this.errorMessage.set(null);
     this.cancelled.emit();
   }
 }

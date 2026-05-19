@@ -70,6 +70,15 @@ form {
     width: 100%;
 }
 
+.form-error {
+    padding: .6rem .75rem;
+    border: 1px solid #b3261e;
+    border-radius: 4px;
+    background: #fceeee;
+    color: #8f1d18;
+    font-size: .95rem;
+}
+
 label.disabled {
     opacity: .4;
     cursor: not-allowed;

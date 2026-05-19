@@ -188,6 +188,7 @@ type PhasePackGroup = {
                 #phaseBlock
                 class="phase-block"
                 [class.phase-active]="isPhaseActive(phase)"
+                [class.phase-scroll-target]="isPhaseScrollTarget(phase)"
                 [class.phase-inactive]="isPhaseVisuallyInactive(phase)">
 
                 <table class="phase-table">
@@ -724,7 +725,8 @@ export class JobComponent implements OnChanges, AfterViewInit {
       return;
     }
 
-    const activeIndex = this.getPhases(currentJob).findIndex(phase => this.isPhaseActive(phase));
+    const phases = this.getPhases(currentJob);
+    const activeIndex = phases.findIndex(phase => this.isPhaseScrollTarget(phase));
 
     if (activeIndex < 0) {
       return;
@@ -1194,6 +1196,10 @@ export class JobComponent implements OnChanges, AfterViewInit {
       (phase.status === JobStatus.READY || phase.status === JobStatus.STARTED) &&
       this.job().activePhase === phase.phaseId
     );
+  }
+
+  isPhaseScrollTarget(phase: JobPartPhase): boolean {
+    return this.job().activePhase === phase.phaseId || this.isPhaseActive(phase);
   }
 
   isViewableMode(): boolean {
