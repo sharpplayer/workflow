@@ -129,13 +129,13 @@ export interface LoginResult {
         </div>
 
         <div class="button-group">
-          <button type="submit" [disabled]="!canSubmit()">
-            {{ isPinAvailable() ? 'Sign' : (showCancel() ? 'Login and Sign' : 'Login') }}
-          </button>
-
           @if (showCancel()) {
             <button type="button" (click)="cancel()">Cancel</button>
           }
+
+          <button type="submit" [disabled]="!canSubmit()">
+            {{ isPinAvailable() ? 'Sign' : (showCancel() ? 'Login and Sign' : 'Login') }}
+          </button>
         </div>
 
         <div class="loading-hint" [class.visible]="loadingOptions()">

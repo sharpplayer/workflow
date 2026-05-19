@@ -153,8 +153,8 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                   <job-phase-param
                     [param]="buildSignoffParam(job.actualStartParamId)"
                     [currentValue]="''"
-                    [disabled]="getDisabledStatus(job.status, JobStatus.READY)"
-                    [valueState]="getScheduleSignoffValueState(job.status, JobStatus.READY)"
+                    [disabled]="isActualStartDisabled(job)"
+                    [valueState]="getActualStartValueState(job)"
                     (signoffRequested)="onSignOff(job, job.stepNumber === 1, $event)"
                   />
                   }
@@ -630,6 +630,31 @@ export class ScheduleListComponent implements OnInit, OnChanges {
     }
 
     return 'required';
+  }
+
+  isActualStartDisabled(job: ScheduledJobPartView): boolean {
+    if (this.loading() || job.status !== JobStatus.READY || job.actualStart) {
+      return true;
+    }
+
+    const machineJobs = this.jobs().filter(candidate => candidate.machineId === job.machineId);
+    const machineHasStartedJob = machineJobs.some(candidate =>
+      candidate.status === JobStatus.STARTED && !candidate.actualFinish
+    );
+
+    if (machineHasStartedJob) {
+      return true;
+    }
+
+    const nextReadyJob = machineJobs.find(candidate =>
+      candidate.status === JobStatus.READY && !candidate.actualStart
+    );
+
+    return nextReadyJob?.operationId !== job.operationId;
+  }
+
+  getActualStartValueState(job: ScheduledJobPartView): 'disabled' | 'required' | 'complete' | 'neutral' {
+    return this.isActualStartDisabled(job) ? 'disabled' : 'required';
   }
 
   isActualEndDisabled(job: ScheduledJobPartView): boolean {

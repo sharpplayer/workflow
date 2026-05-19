@@ -466,15 +466,15 @@ type PhasePackGroup = {
             <button
               type="button"
               [disabled]="photoUploading()"
-              (click)="captureCameraPhoto()">
-              {{ photoUploading() ? 'Uploading...' : 'Capture' }}
+              (click)="closeCameraDialog()">
+              Cancel
             </button>
 
             <button
               type="button"
               [disabled]="photoUploading()"
-              (click)="closeCameraDialog()">
-              Cancel
+              (click)="captureCameraPhoto()">
+              {{ photoUploading() ? 'Uploading...' : 'Capture' }}
             </button>
           </div>
 
