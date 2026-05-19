@@ -186,14 +186,50 @@ export const adminRoutes: Routes = [
       // CONFIG
       {
         path: 'config',
-        component: AdminConfigComponent,
         data: {
           title: 'Configuration',
-          breadcrumb: 'Config / Settings',
           subnav: [
-            { label: 'General', link: '/admin/config' }
+            { label: 'List', link: '/admin/config' },
+            { label: 'Machine', link: '/admin/config/machine' },
+            { label: 'About', link: '/admin/config/about' },
+            { label: 'New', link: '/admin/config/new' }
           ]
-        }
+        },
+        children: [
+          {
+            path: '',
+            component: AdminConfigComponent,
+            data: {
+              breadcrumb: 'Config / List',
+              configTab: 'list'
+            }
+          },
+          {
+            path: 'new',
+            component: AdminConfigComponent,
+            data: {
+              breadcrumb: 'Config / New',
+              configTab: 'list',
+              configMode: 'new'
+            }
+          },
+          {
+            path: 'machine',
+            component: AdminConfigComponent,
+            data: {
+              breadcrumb: 'Config / Machine',
+              configTab: 'machine'
+            }
+          },
+          {
+            path: 'about',
+            component: AdminConfigComponent,
+            data: {
+              breadcrumb: 'Config / About',
+              configTab: 'about'
+            }
+          }
+        ]
       }
     ]
   }

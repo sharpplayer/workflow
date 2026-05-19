@@ -555,11 +555,15 @@ export class JobService {
     }
   }
 
-  async createPallet(jobId: number, jobPartId: number, pallet: string): Promise<JobWithOnePart | null> {
+  async createPallet(jobId: number, jobPartId: number, pallet?: string): Promise<JobWithOnePart | null> {
     try {
+      const url = pallet
+        ? `${API_BASE_URL}/api/jobs/${jobId}/part/${jobPartId}/pallet/${encodeURIComponent(pallet)}`
+        : `${API_BASE_URL}/api/jobs/${jobId}/part/${jobPartId}/pallet`;
+
       return await firstValueFrom(
         this.http.post<JobWithOnePart | null>(
-          `${API_BASE_URL}/api/jobs/${jobId}/part/${jobPartId}/pallet/${encodeURIComponent(pallet)}`,
+          url,
           {},
           { withCredentials: true }
         )

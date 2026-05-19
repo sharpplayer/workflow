@@ -31,6 +31,7 @@ import {
         [machines]="machines"
         [jobs]="jobs"
         [initialScheduleDate]="scheduleDate"
+        [majorProfileSetupProfiles]="majorProfileSetupProfiles"
         [restTimes]="restTimes">
       </app-admin-schedule>
     }
@@ -44,6 +45,7 @@ export class AdminSchedulePageComponent implements OnInit {
 
   machines: MachineInput[] = [];
   jobs: SchedulableJobPart[] = [];
+  majorProfileSetupProfiles: string[] = [];
   scheduleDate: string | null = null;
 
   loading = true;
@@ -57,9 +59,10 @@ export class AdminSchedulePageComponent implements OnInit {
     try {
       this.scheduleDate = this.route.snapshot.paramMap.get('date');
 
-      const [allMachines, jobs] = await Promise.all([
+      const [allMachines, jobs, majorProfileSetupProfiles] = await Promise.all([
         this.configService.getMachineList(),
         this.jobService.getJobSchedulableParts(),
+        this.loadMajorProfileSetupProfiles(),
       ]);
 
       const lockedJobs = this.scheduleDate
@@ -68,6 +71,7 @@ export class AdminSchedulePageComponent implements OnInit {
 
       this.machines = allMachines;
       this.jobs = [...lockedJobs, ...jobs];
+      this.majorProfileSetupProfiles = majorProfileSetupProfiles;
       this.loading = false;
 
       this.cdr.detectChanges();
@@ -78,6 +82,18 @@ export class AdminSchedulePageComponent implements OnInit {
       this.loading = false;
 
       this.cdr.detectChanges();
+    }
+  }
+
+  private async loadMajorProfileSetupProfiles(): Promise<string[]> {
+    try {
+      const config = await this.configService.getList('MAJORPROFILESETUPPROFILES');
+      return (config.value ?? [])
+        .map(item => item.value?.trim().toUpperCase())
+        .filter((value): value is string => !!value);
+    } catch (error) {
+      console.error('Failed to load major profile setup profiles', error);
+      return ['FLEXIBOARD'];
     }
   }
 

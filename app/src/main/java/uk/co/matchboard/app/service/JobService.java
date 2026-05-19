@@ -53,6 +53,8 @@ public interface JobService {
 
     OptionalResult<JobWithOnePart> createPallet(int jobId, int jobPartId, String pallet);
 
+    OptionalResult<JobWithOnePart> createNextPallet(int jobId, int jobPartId);
+
     OptionalResult<JobWithOnePart> deletePallet(int jobId, int jobPartId, String pallet);
 
     Result<ConfigValuePair> createPhoto(int jobNumber, int jobPart, MultipartFile photo,

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.MediaType;
@@ -34,6 +35,7 @@ import uk.co.matchboard.app.model.config.Customer;
 import uk.co.matchboard.app.model.job.CreateJob;
 import uk.co.matchboard.app.model.job.CreateJobPart;
 import uk.co.matchboard.app.model.job.CreateSchedule;
+import uk.co.matchboard.app.model.job.CreateScheduledJobPart;
 import uk.co.matchboard.app.model.job.Job;
 import uk.co.matchboard.app.model.job.JobActivityViews;
 import uk.co.matchboard.app.model.job.JobPartParam;
@@ -58,6 +60,8 @@ import uk.co.matchboard.app.model.product.PhaseSignOff;
 public class JobServiceImpl implements JobService {
 
     private static final int SCHEDULE_LOOKBACK_DAYS = 3;
+    private static final String CONFIG_PALLET_NAME_FORMAT = "PALLETNAMEFORMAT";
+    private static final String DEFAULT_PALLET_NAME_FORMAT = "{LETTER}";
 
     public enum RoleMatch {
         NOT_THIS_ROLE,
@@ -321,7 +325,8 @@ public class JobServiceImpl implements JobService {
     @Override
     public Result<Boolean> createSchedule(CreateSchedule schedule) {
         Result<Boolean> result = databaseService.createSchedule(schedule.jobParts(),
-                this::evaluator);
+                this::evaluator,
+                this::getInitialPalletName);
 
         result.ifSuccess(_ -> realtimeEventService.publishScheduleChanged(
                 uk.co.matchboard.app.model.event.ScheduleChangedEvent.all()));
@@ -484,6 +489,16 @@ public class JobServiceImpl implements JobService {
 
     @Override
     public OptionalResult<JobWithOnePart> createPallet(int jobId, int jobPartId, String pallet) {
+        return createPallet(jobId, jobPartId, _ -> pallet);
+    }
+
+    @Override
+    public OptionalResult<JobWithOnePart> createNextPallet(int jobId, int jobPartId) {
+        return createPallet(jobId, jobPartId, this::getNextPalletName);
+    }
+
+    private OptionalResult<JobWithOnePart> createPallet(int jobId, int jobPartId,
+            Function<JobWithOnePart, String> palletNameProvider) {
         OptionalResult<JobWithOnePart> result = databaseService.getJobWithOnePart(jobId, jobPartId, null, null)
                 .flatMap(existingJob -> {
                     Integer activePhaseId = existingJob.part().phases().stream()
@@ -491,6 +506,7 @@ public class JobServiceImpl implements JobService {
                             .map(JobPartPhase::phaseId)
                             .findFirst()
                             .orElse(existingJob.activePhase());
+                    String pallet = palletNameProvider.apply(existingJob);
 
                     return databaseService.createPallet(jobId, pallet, this::evaluator)
                             .flatMapOptional(_ -> databaseService.getJobWithOnePart(
@@ -506,6 +522,71 @@ public class JobServiceImpl implements JobService {
             return job;
         }, _ -> null, () -> null);
         return result;
+    }
+
+    private String getInitialPalletName(CreateScheduledJobPart jobPart) {
+        return databaseService.findJob(jobPart.jobId())
+                .fold(
+                        job -> formatPalletName(job.number(), 0),
+                        _ -> formatPalletName(0, 0),
+                        () -> formatPalletName(0, 0)
+                );
+    }
+
+    private String getNextPalletName(JobWithOnePart job) {
+        int nextIndex = (int) job.part().params().stream()
+                .filter(param -> isPalletParam(job, param))
+                .map(param -> param.pack() == null ? "" : param.pack().trim())
+                .filter(pack -> !pack.isBlank())
+                .distinct()
+                .count();
+
+        return formatPalletName(job.number(), nextIndex);
+    }
+
+    private boolean isPalletParam(JobWithOnePart job, JobPartParam param) {
+        return job.part().phases().stream()
+                .anyMatch(phase -> phase.phaseId() == param.partPhaseId()
+                        && (phase.phaseUsage() & ProductServiceImpl.USAGE_PER_PALLET) > 0);
+    }
+
+    private String formatPalletName(long jobNumber, int index) {
+        String letter = toPalletLetters(index);
+        String jobNumberText = jobNumber <= 0 ? "" : Long.toString(jobNumber);
+        String jobRef = jobNumber <= 0
+                ? ""
+                : String.format("%03d", jobNumber % 1000);
+
+        return getPalletNameFormat()
+                .replace("{LETTER}", letter)
+                .replace("{PALLET}", letter)
+                .replace("{JOB_NUMBER}", jobNumberText)
+                .replace("{JOBNO}", jobNumberText)
+                .replace("{JOB_REF}", jobRef)
+                .replace("{JOBREF}", jobRef)
+                .trim();
+    }
+
+    private String getPalletNameFormat() {
+        return configurationService.getConfig(CONFIG_PALLET_NAME_FORMAT)
+                .fold(
+                        response -> response.value() instanceof String value && !value.isBlank()
+                                ? value.trim().toUpperCase()
+                                : DEFAULT_PALLET_NAME_FORMAT,
+                        _ -> DEFAULT_PALLET_NAME_FORMAT
+                );
+    }
+
+    private static String toPalletLetters(int index) {
+        int value = index;
+        StringBuilder letters = new StringBuilder();
+
+        do {
+            letters.insert(0, (char) ('A' + (value % 26)));
+            value = (value / 26) - 1;
+        } while (value >= 0);
+
+        return letters.toString();
     }
 
     @Override

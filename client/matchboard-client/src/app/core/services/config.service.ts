@@ -1,17 +1,26 @@
 import { inject, Injectable, signal } from "@angular/core";
 import { firstValueFrom } from "rxjs";
 import { API_BASE_URL } from "../../app.config";
-import { HttpClient } from "@angular/common/http";
+import { HttpClient, HttpErrorResponse } from "@angular/common/http";
 
 export interface ConfigItem {
     key: string;
     value: string;
 }
 
+export interface RawConfig {
+    name: string;
+    type: string;
+    value: string;
+}
 
 interface ConfigResponse {
     value: ConfigItem[];
     type: string;
+}
+
+interface RawConfigsResponse {
+    configs: RawConfig[];
 }
 
 export interface MachineInput {
@@ -48,6 +57,39 @@ export class ConfigService {
         return res.value;
     }
 
+    async getConfigs(): Promise<RawConfig[]> {
+        const res = await firstValueFrom(
+            this.http.get<RawConfigsResponse>(`${API_BASE_URL}/api/config`)
+        );
+        return res.configs;
+    }
+
+    async createConfig(config: RawConfig): Promise<RawConfig> {
+        try {
+            return await firstValueFrom(
+                this.http.post<RawConfig>(`${API_BASE_URL}/api/config`, config, {
+                    withCredentials: true
+                })
+            );
+        } catch (err) {
+            throw new Error(this.getErrorMessage(err, 'Failed to create configuration.'));
+        }
+    }
+
+    async updateConfig(currentName: string, config: RawConfig): Promise<RawConfig> {
+        try {
+            return await firstValueFrom(
+                this.http.patch<RawConfig>(
+                    `${API_BASE_URL}/api/config/${encodeURIComponent(currentName)}`,
+                    config,
+                    { withCredentials: true }
+                )
+            );
+        } catch (err) {
+            throw new Error(this.getErrorMessage(err, 'Failed to update configuration.'));
+        }
+    }
+
     async addItem(configItem: string, body: any): Promise<ConfigItem> {
         const res = await firstValueFrom(
             this.http.post<ConfigItem>(
@@ -58,5 +100,17 @@ export class ConfigService {
         );
 
         return res;
+    }
+
+    private getErrorMessage(err: unknown, fallback: string): string {
+        if (err instanceof HttpErrorResponse) {
+            return err.error?.message || err.message || fallback;
+        }
+
+        if (err instanceof Error) {
+            return err.message;
+        }
+
+        return fallback;
     }
 }

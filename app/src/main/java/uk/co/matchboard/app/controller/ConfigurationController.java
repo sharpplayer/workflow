@@ -2,11 +2,13 @@ package uk.co.matchboard.app.controller;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import uk.co.matchboard.app.exception.ExceptionHandler;
+import uk.co.matchboard.app.model.config.Config;
 import uk.co.matchboard.app.model.config.CreateCarrier;
 import uk.co.matchboard.app.service.AuxiliaryService;
 import uk.co.matchboard.app.service.AuxiliaryServiceImpl;
@@ -34,6 +36,25 @@ public class ConfigurationController {
         this.auxiliaryService = auxiliaryService;
         this.userService = userService;
         this.wastageService = wastageService;
+    }
+
+    @GetMapping("config")
+    public ResponseEntity<?> getConfigs() {
+        return configurationService.getConfigs()
+                .fold(d -> ResponseEntity.ok().body(d), ExceptionHandler::toResponse);
+    }
+
+    @PostMapping("config")
+    public ResponseEntity<?> createConfig(@RequestBody Config config) {
+        return configurationService.createConfig(config)
+                .fold(d -> ResponseEntity.ok().body(d), ExceptionHandler::toResponse);
+    }
+
+    @PatchMapping("config/{name}")
+    public ResponseEntity<?> updateConfig(@PathVariable String name,
+            @RequestBody Config config) {
+        return configurationService.updateConfig(name, config)
+                .fold(d -> ResponseEntity.ok().body(d), ExceptionHandler::toResponse);
     }
 
     @GetMapping("config/{name}")

@@ -10,12 +10,14 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.commons.text.similarity.JaroWinklerSimilarity;
 import org.springframework.stereotype.Service;
+import uk.co.matchboard.app.exception.InvalidConfigException;
 import uk.co.matchboard.app.exception.UnknownConfigException;
 import uk.co.matchboard.app.functional.Result;
 import uk.co.matchboard.app.functional.TryUtils;
 import uk.co.matchboard.app.model.config.Config;
 import uk.co.matchboard.app.model.config.ConfigResponse;
 import uk.co.matchboard.app.model.config.ConfigValuePair;
+import uk.co.matchboard.app.model.config.Configs;
 import uk.co.matchboard.app.model.config.KeyValuePair;
 import uk.co.matchboard.app.model.product.PhaseParamEvaluatorInput;
 import uk.co.matchboard.app.model.product.Product;
@@ -69,6 +71,100 @@ public class ConfigurationServiceImpl implements ConfigurationService {
                 Result::failure,
                 () -> Result.failure(new UnknownConfigException(config.toUpperCase())));
 
+    }
+
+    @Override
+    public Result<Configs> getConfigs() {
+        return databaseService.getConfigs().map(Configs::new);
+    }
+
+    @Override
+    public Result<Config> createConfig(Config config) {
+        Config normalized = normalizeConfig(config);
+        return validateConfig(normalized)
+                .flatMap(_ -> databaseService.findConfig(normalized.name()).fold(
+                        _ -> Result.failure(
+                                new InvalidConfigException("Configuration key already exists.")),
+                        Result::failure,
+                        () -> databaseService.createConfig(normalized)
+                ));
+    }
+
+    @Override
+    public Result<Config> updateConfig(String currentName, Config config) {
+        String normalizedCurrentName = normalizeKey(currentName);
+        Config normalized = normalizeConfig(config);
+        return validateConfig(normalized)
+                .flatMap(_ -> databaseService.findConfig(normalizedCurrentName).fold(
+                        _ -> validateTargetKey(normalizedCurrentName, normalized)
+                                .flatMap(__ -> databaseService.updateConfig(
+                                        normalizedCurrentName, normalized)),
+                        Result::failure,
+                        () -> Result.failure(new UnknownConfigException(normalizedCurrentName))
+                ));
+    }
+
+    private Result<Boolean> validateTargetKey(String currentName, Config config) {
+        if (currentName.equals(config.name())) {
+            return Result.of(true);
+        }
+
+        return databaseService.findConfig(config.name()).fold(
+                _ -> Result.failure(new InvalidConfigException("Configuration key already exists.")),
+                Result::failure,
+                () -> Result.of(true)
+        );
+    }
+
+    private static Config normalizeConfig(Config config) {
+        return new Config(
+                normalizeKey(config.name()),
+                config.type() == null ? "" : config.type().trim().toLowerCase(),
+                config.value() == null ? "" : config.value().trim()
+        );
+    }
+
+    private static String normalizeKey(String key) {
+        return key == null ? "" : key.trim().toUpperCase();
+    }
+
+    private static Result<Boolean> validateConfig(Config config) {
+        if (config.name().isBlank()) {
+            return Result.failure(new InvalidConfigException("Configuration key is required."));
+        }
+
+        return switch (config.type()) {
+            case "int" -> validateInteger(config.value());
+            case "string" -> Result.of(true);
+            case "string[]", "colour[]" -> validateCommaList(config.value());
+            default -> Result.failure(new InvalidConfigException(
+                    "Configuration type must be int, string, string[] or colour[]."));
+        };
+    }
+
+    private static Result<Boolean> validateInteger(String value) {
+        try {
+            Integer.parseInt(value);
+            return Result.of(true);
+        } catch (NumberFormatException _) {
+            return Result.failure(new InvalidConfigException("Configuration value must be an integer."));
+        }
+    }
+
+    private static Result<Boolean> validateCommaList(String value) {
+        if (value.isBlank()) {
+            return Result.failure(new InvalidConfigException(
+                    "Configuration value must be a comma delimited list."));
+        }
+
+        boolean hasBlankItem = Arrays.stream(value.split(",", -1))
+                .map(String::trim)
+                .anyMatch(String::isBlank);
+
+        return hasBlankItem
+                ? Result.failure(new InvalidConfigException(
+                        "Configuration list values cannot be blank."))
+                : Result.of(true);
     }
 
     @Override

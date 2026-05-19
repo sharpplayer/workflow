@@ -401,6 +401,7 @@ interface MachineEntry {
 export class AdminScheduleComponent implements OnChanges, OnDestroy {
   readonly machines = input.required<MachineInput[]>();
   readonly jobs = input.required<SchedulableJobPart[]>();
+  readonly majorProfileSetupProfiles = input<string[]>([]);
   readonly restTimes = input.required<RestTimesInput>();
   readonly initialScheduleDate = input<string | null>(null);
   readonly jobService = inject(JobService);
@@ -1529,7 +1530,7 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
         ? machine.thicknessSetup
         : 0,
       this.normaliseSetupValue(previous.profile) !== this.normaliseSetupValue(current.profile)
-        ? this.isFlexiboardChange(previous.profile, current.profile)
+        ? this.isMajorProfileSetupChange(previous.profile, current.profile)
           ? machine.majorProfileSetup
           : machine.profileSetup
         : 0
@@ -1542,11 +1543,15 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
     return (value ?? '').trim().toUpperCase();
   }
 
-  private isFlexiboardChange(previousProfile: string | null | undefined, currentProfile: string | null | undefined): boolean {
-    return (
-      this.normaliseSetupValue(previousProfile) === 'FLEXIBOARD' ||
-      this.normaliseSetupValue(currentProfile) === 'FLEXIBOARD'
+  private isMajorProfileSetupChange(previousProfile: string | null | undefined, currentProfile: string | null | undefined): boolean {
+    const majorProfiles = new Set(
+      this.majorProfileSetupProfiles()
+        .map(profile => this.normaliseSetupValue(profile))
+        .filter(profile => profile.length > 0)
     );
+
+    return majorProfiles.has(this.normaliseSetupValue(previousProfile))
+      || majorProfiles.has(this.normaliseSetupValue(currentProfile));
   }
 
   formatProductSetupInfo(job: SchedulableJobPart | ScheduledJob): string {

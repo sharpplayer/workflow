@@ -866,27 +866,39 @@ public class DatabaseServiceImpl implements DatabaseService {
                         throw new DataException("Pallet name is required");
                     }
 
-                    if ("A".equals(pallet)) {
-                        throw new DataException("Pallet A cannot be deleted");
+                    var palletRows = dsl.select(JOB_PART_PARAMS.ID, DSL.upper(JOB_PART_PARAMS.PACK))
+                            .from(JOB_PART_PARAMS)
+                            .join(JOB_PART_PHASES)
+                            .on(JOB_PART_PHASES.ID.eq(JOB_PART_PARAMS.JOB_PART_PHASE_ID))
+                            .join(JOB_PART)
+                            .on(JOB_PART.ID.eq(JOB_PART_PHASES.JOB_PART_ID))
+                            .join(PHASE)
+                            .on(PHASE.ID.eq(JOB_PART_PHASES.PHASE_ID))
+                            .where(JOB_PART.JOB_ID.eq(jobId))
+                            .and(PHASE.USAGE.bitAnd(ProductServiceImpl.USAGE_PER_PALLET).gt(0))
+                            .and(JOB_PART_PARAMS.PACK.isNotNull())
+                            .fetch();
+
+                    long palletCount = palletRows.stream()
+                            .map(row -> row.get(DSL.upper(JOB_PART_PARAMS.PACK)))
+                            .distinct()
+                            .count();
+
+                    if (palletCount <= 1) {
+                        throw new DataException("The first pallet cannot be deleted");
                     }
 
-                    int deleted = dsl.deleteFrom(JOB_PART_PARAMS)
-                            .where(JOB_PART_PARAMS.ID.in(
-                                    dsl.select(JOB_PART_PARAMS.ID)
-                                            .from(JOB_PART_PARAMS)
-                                            .join(JOB_PART_PHASES)
-                                            .on(JOB_PART_PHASES.ID.eq(
-                                                    JOB_PART_PARAMS.JOB_PART_PHASE_ID))
-                                            .join(JOB_PART)
-                                            .on(JOB_PART.ID.eq(JOB_PART_PHASES.JOB_PART_ID))
-                                            .join(PHASE)
-                                            .on(PHASE.ID.eq(JOB_PART_PHASES.PHASE_ID))
-                                            .where(JOB_PART.JOB_ID.eq(jobId))
-                                            .and(PHASE.USAGE.bitAnd(
-                                                    ProductServiceImpl.USAGE_PER_PALLET).gt(0))
-                                            .and(DSL.upper(JOB_PART_PARAMS.PACK).eq(pallet))
-                            ))
-                            .execute();
+                    var ids = palletRows.stream()
+                            .filter(row -> Objects.equals(row.get(DSL.upper(JOB_PART_PARAMS.PACK)),
+                                    pallet))
+                            .map(row -> row.get(JOB_PART_PARAMS.ID))
+                            .toList();
+
+                    int deleted = ids.isEmpty()
+                            ? 0
+                            : dsl.deleteFrom(JOB_PART_PARAMS)
+                                    .where(JOB_PART_PARAMS.ID.in(ids))
+                                    .execute();
 
                     if (deleted == 0) {
                         throw new DataException("Pallet " + pallet + " does not exist");
@@ -2808,7 +2820,8 @@ public class DatabaseServiceImpl implements DatabaseService {
             backoff = @Backoff(delay = 500, multiplier = 2.0))
     @Override
     public Result<Boolean> createSchedule(List<CreateScheduledJobPart> jobPartIds,
-            Function<PhaseParamEvaluatorInput, ConfigValuePair> paramConfigEvaluator) {
+            Function<PhaseParamEvaluatorInput, ConfigValuePair> paramConfigEvaluator,
+            Function<CreateScheduledJobPart, String> palletNameProvider) {
         if (jobPartIds == null || jobPartIds.isEmpty()) {
             return Result.of(false);
         }
@@ -2870,7 +2883,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                                                 Math.ceilDiv(jobPart.quantity(), product.packSize())))
                                         .mapToObj(Long::toString).toList();
                             } else if ((usage & ProductServiceImpl.USAGE_PER_PALLET) > 0) {
-                                packs = Collections.singletonList("A");
+                                packs = Collections.singletonList(palletNameProvider.apply(jobPart));
                             } else {
                                 packs = Collections.singletonList(null);
                             }
@@ -3270,6 +3283,51 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 new Config(rec.getId(),
                                         rec.getType(),
                                         rec.getValue()))));
+    }
+
+    @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
+            backoff = @Backoff(delay = 500, multiplier = 2.0))
+    @Override
+    public Result<List<Config>> getConfigs() {
+        return TryUtils.tryCatch(() ->
+                outerDsl.selectFrom(CONFIGURATION)
+                        .orderBy(CONFIGURATION.ID.asc())
+                        .fetch(rec -> new Config(
+                                rec.getId(),
+                                rec.getType(),
+                                rec.getValue()
+                        )));
+    }
+
+    @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
+            backoff = @Backoff(delay = 500, multiplier = 2.0))
+    @Override
+    public Result<Config> createConfig(Config config) {
+        return TryUtils.tryCatch(() -> {
+            outerDsl.insertInto(CONFIGURATION)
+                    .set(CONFIGURATION.ID, config.name())
+                    .set(CONFIGURATION.TYPE, config.type())
+                    .set(CONFIGURATION.VALUE, config.value())
+                    .execute();
+
+            return config;
+        });
+    }
+
+    @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
+            backoff = @Backoff(delay = 500, multiplier = 2.0))
+    @Override
+    public Result<Config> updateConfig(String currentName, Config config) {
+        return TryUtils.tryCatch(() -> {
+            outerDsl.update(CONFIGURATION)
+                    .set(CONFIGURATION.ID, config.name())
+                    .set(CONFIGURATION.TYPE, config.type())
+                    .set(CONFIGURATION.VALUE, config.value())
+                    .where(CONFIGURATION.ID.eq(currentName))
+                    .execute();
+
+            return config;
+        });
     }
 
     private static long getNextJobNumber(DSLContext dsl) {

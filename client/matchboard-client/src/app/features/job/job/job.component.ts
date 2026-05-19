@@ -1423,7 +1423,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
     return this.canAddPallet(job, phase)
       && this.isPalletGroup(group)
       && this.getLastPallet(job) === this.getPalletName(group)
-      && this.getPalletName(group) !== 'A';
+      && this.getPallets(job).length > 1;
   }
 
   private isFirstPalletPhase(job: JobWithOnePart, phase: JobPartPhase): boolean {
@@ -1439,31 +1439,20 @@ export class JobComponent implements OnChanges, AfterViewInit {
   }
 
   async addPallet(job: JobWithOnePart): Promise<void> {
-    const normalized = this.getNextPallet(job);
-    if (!normalized) {
-      await this.promptService.alert(
-        'No next pallet name is available.',
-        'Add Pallet Failed'
-      );
-      return;
-    }
-
     try {
       window.matchboardDebug?.('Creating pallet', {
         jobId: job.id,
-        jobPartId: job.part.jobPartId,
-        pallet: normalized
+        jobPartId: job.part.jobPartId
       });
 
       const updatedJob = await this.jobService.createPallet(
         job.id,
-        job.part.jobPartId,
-        normalized
+        job.part.jobPartId
       );
 
       window.matchboardDebug?.('Create pallet response', {
         returnedJob: !!updatedJob,
-        palletRows: updatedJob ? this.countPalletRows(updatedJob, normalized) : 0
+        palletCount: updatedJob ? this.getPallets(updatedJob).length : 0
       });
 
       if (!updatedJob) {
@@ -1474,9 +1463,9 @@ export class JobComponent implements OnChanges, AfterViewInit {
         return;
       }
 
-      if (this.countPalletRows(updatedJob, normalized) === 0) {
+      if (updatedJob && this.getPallets(updatedJob).length <= this.getPallets(job).length) {
         await this.promptService.alert(
-          `The backend returned a job, but it did not contain pallet ${normalized}.`,
+          'The backend returned a job, but it did not contain a new pallet.',
           'Add Pallet'
         );
       }
@@ -1499,7 +1488,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
   async deletePallet(job: JobWithOnePart, group: PhasePackGroup): Promise<void> {
     const pallet = this.getPalletName(group);
 
-    if (!pallet || pallet === 'A') {
+    if (!pallet || this.getPallets(job).length <= 1) {
       return;
     }
 
@@ -1525,31 +1514,23 @@ export class JobComponent implements OnChanges, AfterViewInit {
     }
   }
 
-  private countPalletRows(job: JobWithOnePart, pallet: string): number {
-    const normalized = pallet.trim().toUpperCase();
-
-    return (job.part.params ?? []).filter(param =>
-      (param.pack ?? '').toString().trim().toUpperCase() === normalized
-    ).length;
-  }
-
   private getPallets(job: JobWithOnePart): string[] {
+    const palletPhaseIds = new Set(
+      this.getPhases(job)
+        .filter(phase => this.isPalletPhase(phase))
+        .map(phase => phase.phaseId)
+    );
+
     return Array.from(new Set(
       (job.part.params ?? [])
+        .filter(param => palletPhaseIds.has(param.partPhaseId))
         .map(param => (param.pack ?? '').toString().trim().toUpperCase())
-        .filter(pack => /^[A-Z]$/.test(pack))
-    )).sort();
+        .filter(pack => pack.length > 0)
+    )).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }
 
   private getLastPallet(job: JobWithOnePart): string | null {
     return this.getPallets(job).at(-1) ?? null;
-  }
-
-  private getNextPallet(job: JobWithOnePart): string | null {
-    const lastPallet = this.getLastPallet(job) ?? 'A';
-    const nextCode = lastPallet.charCodeAt(0) + 1;
-
-    return nextCode <= 'Z'.charCodeAt(0) ? String.fromCharCode(nextCode) : null;
   }
 
   private getPalletName(group: PhasePackGroup): string {
@@ -1557,7 +1538,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
   }
 
   private isPalletGroup(group: PhasePackGroup): boolean {
-    return /^[A-Z]$/.test(this.getPalletName(group));
+    return this.getPalletName(group).length > 0;
   }
 
   private isAwaitParam(param: JobPartParam): boolean {

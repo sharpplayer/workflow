@@ -137,6 +137,14 @@ public class JobController {
                         () -> ResponseEntity.noContent().build());
     }
 
+    @PostMapping("/jobs/{jobId}/part/{jobPartId}/pallet")
+    public ResponseEntity<?> createNextPallet(@PathVariable int jobId,
+            @PathVariable int jobPartId) {
+        return jobService.createNextPallet(jobId, jobPartId)
+                .fold(ResponseEntity::ok, ExceptionHandler::toResponse,
+                        () -> ResponseEntity.noContent().build());
+    }
+
     @DeleteMapping("/jobs/{jobId}/part/{jobPartId}/pallet/{pallet}")
     public ResponseEntity<?> deletePallet(@PathVariable int jobId, @PathVariable int jobPartId,
             @PathVariable String pallet) {

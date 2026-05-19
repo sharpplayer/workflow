@@ -47,6 +47,12 @@ public interface DatabaseService {
 
     OptionalResult<Config> findConfig(String config);
 
+    Result<List<Config>> getConfigs();
+
+    Result<Config> createConfig(Config config);
+
+    Result<Config> updateConfig(String currentName, Config config);
+
     Result<User> updateUser(User user);
 
     Result<List<User>> getUsers();
@@ -92,7 +98,8 @@ public interface DatabaseService {
     Result<List<JobActivityView>> getJobActivity(LocalDate toDate, int lookbackDays);
 
     Result<Boolean> createSchedule(List<CreateScheduledJobPart> jobPartIds,
-            Function<PhaseParamEvaluatorInput, ConfigValuePair> evaluator);
+            Function<PhaseParamEvaluatorInput, ConfigValuePair> evaluator,
+            Function<CreateScheduledJobPart, String> palletNameProvider);
 
     OptionalResult<Job> findJob(int jobId);
 
