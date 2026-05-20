@@ -216,7 +216,7 @@ interface EditableParam {
 
                   <tr>
                     <td colspan="4" class="footer-text">
-                      Input (when value populated): JC=Job Create; JS=Job Schedule; PR=Phase Run
+                      Input (when value populated): JC=Job Create; JS=Job Schedule; PR=Phase Run; PC=Phase Complete
                     </td>
                   </tr>
                 }
