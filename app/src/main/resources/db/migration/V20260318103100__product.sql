@@ -104,16 +104,17 @@ CREATE INDEX idx_phase_param_phase_id_input_order
 -- 32 is doubled for landscape for specified machines
 -- 64 is cross job
 -- 128 is per pallet
+-- 256 is a first off phase
 INSERT INTO phase (description, usage, machine_ids, enabled)
 VALUES ('Material Logistics', (1 | 2), '{}', TRUE),
        ('Manufacture: Start', (8 | 2), '{}', TRUE),
        ('Manufacture: Setting Instructions', (8 | 2), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (
-        ARRAY['ANDERSON','MORBIDELLI'])), TRUE),
-       ('Manufacture: First Off', (8 | 2), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (
+        ARRAY['MULTI PRO','1525','MINI PRO'])), TRUE),
+       ('Manufacture: First Off', (256 | 8 | 2), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (
+        ARRAY['MULTI PRO','1525','MINI PRO','ANDERSON','MORBIDELLI','BEAMSAW'])), TRUE),
+       ('Manufacture: First Off QC Inspection', (256 | 8 | 2), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (
         ARRAY['ANDERSON','MORBIDELLI','BEAMSAW'])), TRUE),
-       ('Manufacture: First Off QC Inspection', (8 | 2), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (
-        ARRAY['ANDERSON','MORBIDELLI','BEAMSAW'])), TRUE),
-       ('Manufacture: First Off QC Inspection (Multiple Operative)', (8 | 2), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (
+       ('Manufacture: First Off QC Inspection (Multiple Operative)', (256 | 8 | 2), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (
         ARRAY['MULTI PRO','1525','MINI PRO'])), TRUE),
        ('Manufacture: Completion', (2 | 8), '{}', TRUE),
        ('RPI Data and QC Inspection', (2 | 4 | 32), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (

@@ -40,6 +40,26 @@ VALUES
     '2026-05-11 13:10:33.053841+00'
 ),
 (
+    'MO',
+    '$argon2id$v=19$m=65536,t=3,p=1$EMJkQaNAA4mRTMQO9gTxAQ$Ju5wL4SsnvMXkMQ0SRfO7vLrGQTqAW3MU88SwSJMElU',
+    NULL,
+    ARRAY['MORBIDELLI'],
+    TRUE,
+    FALSE,
+    TRUE,
+    '2026-05-11 13:10:33.053841+00'
+),
+(
+    'MU',
+    '$argon2id$v=19$m=65536,t=3,p=1$EMJkQaNAA4mRTMQO9gTxAQ$Ju5wL4SsnvMXkMQ0SRfO7vLrGQTqAW3MU88SwSJMElU',
+    NULL,
+    ARRAY['MULTI PRO'],
+    TRUE,
+    FALSE,
+    TRUE,
+    '2026-05-11 13:10:33.053841+00'
+),
+(
     'SE',
     '$argon2id$v=19$m=65536,t=3,p=1$680lUxIo4Og3ydCpn+p6ew$Fgjcr/ETouaPEJV6ftQYa1tjE41JdF9gIYqxJSxFXOM',
     NULL,

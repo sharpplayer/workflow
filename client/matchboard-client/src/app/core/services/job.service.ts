@@ -297,6 +297,7 @@ export interface ScheduledJobPartView {
   machineId: number;
   stepNumber: number;
   firstOffAt: string | null;
+  firstOffQc: boolean;
 }
 
 export interface ParamSignOff {
@@ -648,7 +649,7 @@ export class JobService {
       let job = await firstValueFrom(
         this.http.patch<JobWithOnePart | null>(
           `${API_BASE_URL}/api/phase`,
-          { user: loginResult.username, password: loginResult.credential, pin: loginResult.pin, role: loginResult.role, paramData, ...(operationId !== undefined && { operationId }), ...(loginResult.rpiNumber !== undefined && { rpi: loginResult.rpiNumber }) },
+          { user: loginResult.username, password: loginResult.credential, pin: loginResult.pin, role: loginResult.role, paramData, firstOffQc: loginResult.firstOffQc ?? false, ...(operationId !== undefined && { operationId }), ...(loginResult.rpiNumber !== undefined && { rpi: loginResult.rpiNumber }) },
           { withCredentials: true }
         )
       );

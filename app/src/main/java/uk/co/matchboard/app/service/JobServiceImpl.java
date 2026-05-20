@@ -583,7 +583,7 @@ public class JobServiceImpl implements JobService {
                         completion.paramData().keySet().stream().toList()
                                 .getFirst()).flatMap(ps -> validateCanSign(ps, completion.role()))
                 .flatMapOptional(_ -> databaseService.signOff(completion.paramData(),
-                        completion.operationId()))
+                        completion.operationId(), completion.firstOffQc()))
                 .fold(j -> {
                     if (completion.rpi() != null) {
                         return addRpi(j, completion.rpi()).fold(

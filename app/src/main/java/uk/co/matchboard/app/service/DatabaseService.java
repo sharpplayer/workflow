@@ -127,7 +127,8 @@ public interface DatabaseService {
 
     OptionalResult<Carrier> findCarrier(int carrierId);
 
-    OptionalResult<JobWithOnePart> signOff(Map<Integer, ParamSignOff> signOffParams, Integer operationId);
+    OptionalResult<JobWithOnePart> signOff(Map<Integer, ParamSignOff> signOffParams,
+            Integer operationId, boolean firstOffQc);
 
     Result<List<JobPartParam>> getJobPartParams(Integer paramId);
 

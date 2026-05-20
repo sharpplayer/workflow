@@ -378,6 +378,10 @@ export class ScheduleListComponent implements OnInit, OnChanges {
         username: event.username,
         role: event.role,
         rpi: rpi,
+        firstOffQc: this.isFirstOffQcSignoff(job, event.param),
+        firstOffQcDetails: this.isFirstOffQcSignoff(job, event.param)
+          ? this.getFirstOffQcDetails(job)
+          : undefined,
         submit: async loginResult => {
           await this.jobService.signOff(loginResult, {
             [event.param.partParamId]: {
@@ -394,6 +398,18 @@ export class ScheduleListComponent implements OnInit, OnChanges {
         err instanceof Error ? err.message : 'Failed to sign off.'
       );
     }
+  }
+
+  private isFirstOffQcSignoff(job: ScheduledJobPartView, param: JobPartParam): boolean {
+    return job.firstOffQc && job.firstOffParamId === param.partParamId;
+  }
+
+  private getFirstOffQcDetails(job: ScheduledJobPartView) {
+    return {
+      material: job.material,
+      dimensions: `${job.length} x ${job.width}`,
+      thickness: job.thickness.toString()
+    };
   }
 
   canRequestReschedule(job: ScheduledJobPartView): boolean {

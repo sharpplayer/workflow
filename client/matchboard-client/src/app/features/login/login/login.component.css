@@ -28,10 +28,49 @@ form {
     gap: .4rem;
 }
 
-.checkbox-field {
+.field.checkbox-field {
     flex-direction: row;
     align-items: center;
+    justify-content: space-between;
     gap: .5rem;
+}
+
+.field.checkbox-field input[type="checkbox"] {
+    width: auto;
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.field.checkbox-field span {
+    flex: 1 1 auto;
+    text-align: left;
+}
+
+.qc-check {
+    display: flex;
+    flex-direction: column;
+    gap: .6rem;
+}
+
+.qc-detail-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: .85rem;
+}
+
+.qc-detail-table th,
+.qc-detail-table td {
+    border: 1px solid #d8dde3;
+    padding: .35rem .45rem;
+    text-align: center;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+
+.qc-detail-table th {
+    background: #f4f6f8;
+    font-weight: 600;
 }
 
 .roles-container {

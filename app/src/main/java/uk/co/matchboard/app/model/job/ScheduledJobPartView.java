@@ -35,7 +35,8 @@ public record ScheduledJobPartView(
         int jobPartId,
         int machineId,
         int stepNumber,
-        OffsetDateTime firstOffAt
+        OffsetDateTime firstOffAt,
+        boolean firstOffQc
 ) {
 
 }

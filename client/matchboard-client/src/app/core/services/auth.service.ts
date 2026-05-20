@@ -5,7 +5,11 @@ import { API_BASE_URL } from '../../app.config';
 import { DeviceService, DeviceStatus } from './device.service';
 import { Router } from '@angular/router';
 import { LoggedOnOperator } from '../../features/job/job-phase-param/job-phase-param.component';
-import { LoginComponent, LoginResult } from '../../features/login/login/login.component';
+import {
+  LoginComponent,
+  LoginQcDetails,
+  LoginResult
+} from '../../features/login/login/login.component';
 import { LoginResetComponent } from '../../features/login/reset/reset.component';
 
 export interface ResetResult {
@@ -161,6 +165,8 @@ export class AuthService {
     rpi?: boolean;
     forcePassword?: boolean;
     delayReason?: boolean;
+    firstOffQc?: boolean;
+    firstOffQcDetails?: LoginQcDetails;
     submit?: (loginResult: LoginResult) => Promise<void>;
   }): Promise<LoginResult | null> {
     const result$ = new Subject<LoginResult | null>();
@@ -254,6 +260,8 @@ export class AuthService {
       ref.setInput('showCancel', true);
       ref.setInput('rpi', params.rpi ?? false)
       ref.setInput('delayReason', params.delayReason ?? false);
+      ref.setInput('firstOffQc', params.firstOffQc ?? false);
+      ref.setInput('firstOffQcDetails', params.firstOffQcDetails ?? null);
 
       ref.instance.loginSubmit.subscribe(async (loginResult: LoginResult) => {
         if (params.submit) {

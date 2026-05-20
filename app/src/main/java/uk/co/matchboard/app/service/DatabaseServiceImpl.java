@@ -16,8 +16,8 @@ import static uk.co.matchboard.generated.Tables.CONFIGURATION;
 import static uk.co.matchboard.generated.Tables.CUSTOMER;
 import static uk.co.matchboard.generated.Tables.JOB;
 import static uk.co.matchboard.generated.Tables.JOB_PART;
-import static uk.co.matchboard.generated.Tables.JOB_PART_OPERATION_DELAY;
 import static uk.co.matchboard.generated.Tables.JOB_PART_OPERATION;
+import static uk.co.matchboard.generated.Tables.JOB_PART_OPERATION_DELAY;
 import static uk.co.matchboard.generated.Tables.JOB_PART_PARAMS;
 import static uk.co.matchboard.generated.Tables.JOB_PART_PHASES;
 import static uk.co.matchboard.generated.Tables.MACHINES;
@@ -130,6 +130,10 @@ import uk.co.matchboard.generated.tables.records.UsersRecord;
 public class DatabaseServiceImpl implements DatabaseService {
 
     private static final int GENERATED_PARAM_ID = -1;
+    private static final Field<Boolean> FIRST_OFF_JOB_QC =
+            field(name("first_off_job_qc"), Boolean.class);
+    private static final Field<Boolean> OLD_FIRST_OFF_JOB_QC =
+            field(name("old_first_off_job_qc"), Boolean.class);
     private static LinkedHashMap<Integer, Machine> MACHINES_BY_ID;
 
     private static LinkedHashMap<Integer, Customer> CUSTOMERS_MAP;
@@ -154,35 +158,56 @@ public class DatabaseServiceImpl implements DatabaseService {
 
     private static class MachinePhaseSignoffParams {
 
-        private final List<UUID> params = new ArrayList<>();
+        private UUID startParam;
+        private UUID finishParam;
+        private UUID firstOffParam;
+        private int firstOffCount;
 
-        public void addParam(CreateJobPartParam param) {
-            params.add(param.tempKey());
+        public void addMachineParam(CreateJobPartParam param) {
+            if (startParam == null) {
+                startParam = param.tempKey();
+            }
+            finishParam = param.tempKey();
+        }
+
+        public void addFirstOffPhase() {
+            firstOffCount++;
+        }
+
+        public void addFirstOffParam(CreateJobPartParam param) {
+            if (firstOffParam == null) {
+                firstOffParam = param.tempKey();
+            }
         }
 
         public Integer getStartSignOffParam(Map<UUID, JobPartParam> newParams) {
-            if (!params.isEmpty() && newParams.containsKey(params.getFirst())) {
-                return newParams.get(params.getFirst()).partParamId();
-            }
-            return null;
+            return getPartParamId(newParams, startParam);
         }
 
         public Integer getFinishSignOffParam(Map<UUID, JobPartParam> newParams) {
-            if (params.size() >= 2 && newParams.containsKey(params.getLast())) {
-                return newParams.get(params.getLast()).partParamId();
+            if (Objects.equals(startParam, finishParam)) {
+                return null;
             }
-            return null;
+            return getPartParamId(newParams, finishParam);
         }
 
         public Integer getFirstOffSignOffParam(Map<UUID, JobPartParam> newParams) {
-            if (params.size() == 3 && newParams.containsKey(params.get(1))) {
-                return newParams.get(params.get(1)).partParamId();
+            return getPartParamId(newParams, firstOffParam);
+        }
+
+        public boolean isFirstOffQc() {
+            return firstOffCount == 1;
+        }
+
+        private Integer getPartParamId(Map<UUID, JobPartParam> newParams, UUID tempKey) {
+            if (tempKey != null && newParams.containsKey(tempKey)) {
+                return newParams.get(tempKey).partParamId();
             }
             return null;
         }
 
         public boolean isSignOffRequired() {
-            return !params.isEmpty();
+            return startParam != null || finishParam != null || firstOffParam != null;
         }
 
     }
@@ -1311,7 +1336,7 @@ public class DatabaseServiceImpl implements DatabaseService {
             backoff = @Backoff(delay = 500, multiplier = 2.0))
     @Override
     public OptionalResult<JobWithOnePart> signOff(Map<Integer, ParamSignOff> signOffParams,
-            Integer operationId) {
+            Integer operationId, boolean firstOffQc) {
         return TryUtils.tryCatch(() -> outerDsl.transactionResult(configuration -> {
             DSLContext innerDsl = configuration.dsl();
             final OffsetDateTime now = OffsetDateTime.now();
@@ -1429,6 +1454,14 @@ public class DatabaseServiceImpl implements DatabaseService {
                     }
                 } else if (Objects.equals(scheduleDetails.getFirstOffJobPartParamId(),
                         signOffParamId)) {
+                    Boolean firstOffQcRequired = innerDsl.select(FIRST_OFF_JOB_QC)
+                            .from(JOB_PART_OPERATION)
+                            .where(JOB_PART_OPERATION.ID.eq(operationId))
+                            .fetchOne(FIRST_OFF_JOB_QC);
+                    if (Boolean.TRUE.equals(firstOffQcRequired) && !firstOffQc) {
+                        throw new DataException("Please confirm QC check performed.");
+                    }
+
                     startNextPhase = innerDsl.update(JOB_PART_OPERATION)
                             .set(JOB_PART_OPERATION.FIRST_OFF_AT, now)
                             .where(JOB_PART_OPERATION.ID.eq(operationId))
@@ -2732,6 +2765,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                             JOB_PART_OPERATION.STATUS,
                             JOB_PART_OPERATION.START_JOB_PART_PARAM_ID,
                             JOB_PART_OPERATION.FIRST_OFF_JOB_PART_PARAM_ID,
+                            FIRST_OFF_JOB_QC,
                             JOB_PART_OPERATION.FINISH_JOB_PART_PARAM_ID,
                             JOB_PART_OPERATION.MACHINE_ID
                     )
@@ -2791,7 +2825,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                 rec.get(JOB_PART_OPERATION.JOB_PART_ID),
                 rec.get(JOB_PART_OPERATION.MACHINE_ID),
                 rec.get(JOB_PART_OPERATION.STEP_NUMBER),
-                rec.get(JOB_PART_OPERATION.FIRST_OFF_AT)
+                rec.get(JOB_PART_OPERATION.FIRST_OFF_AT),
+                Boolean.TRUE.equals(rec.get(FIRST_OFF_JOB_QC))
         );
     }
 
@@ -2958,7 +2993,6 @@ public class DatabaseServiceImpl implements DatabaseService {
                 }
 
                 for (CreateScheduledJobPart jobPart : jobPartIds) {
-                    MachinePhaseSignoffParams signOffParams = new MachinePhaseSignoffParams();
                     updatedJobs.add(jobPart.jobId());
                     position += 100;
 
@@ -2968,6 +3002,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                         continue;
                     }
 
+                    MachinePhaseSignoffParams signOffParams = new MachinePhaseSignoffParams();
                     var product = products.computeIfAbsent(jobPart.productId(),
                             this::getKnownProduct);
                     Map<UUID, JobPartParam> newParams = new HashMap<>();
@@ -3087,12 +3122,18 @@ public class DatabaseServiceImpl implements DatabaseService {
                             phaseRunData.addAll(params);
                         }
 
-                        boolean scheduled =
-                                (phase.paramCount.get() == 0)
-                                        && (usage & ProductServiceImpl.USAGE_PER_MACHINE) != 0
-                                        && (machineIds.length == 0
-                                        || Arrays.stream(machineIds)
-                                        .anyMatch(m -> m.equals(jobPart.machineId())));
+                        boolean machinePhase =
+                                (usage & ProductServiceImpl.USAGE_PER_MACHINE) != 0;
+                        boolean relevantForMachine = machinePhase
+                                && (machineIds.length == 0
+                                || Arrays.stream(machineIds)
+                                .anyMatch(m -> m.equals(jobPart.machineId())));
+                        boolean firstOffPhase = relevantForMachine
+                                && (usage & ProductServiceImpl.USAGE_FIRST_OFF) != 0;
+                        if (firstOffPhase) {
+                            signOffParams.addFirstOffPhase();
+                        }
+                        boolean scheduled = phase.paramCount.get() == 0 && relevantForMachine;
 
                         if (scheduled) {
                             for (int i = 0; i < product.machinery().size(); i++) {
@@ -3105,7 +3146,12 @@ public class DatabaseServiceImpl implements DatabaseService {
                                             machine.id(), "Machine", null,
                                             ConfigurationServiceImpl.INPUT_PHASE_RUN, 100 + i);
                                     phaseRunData.add(param);
-                                    signOffParams.addParam(param);
+                                    if (machineIds.length == 0) {
+                                        signOffParams.addMachineParam(param);
+                                    }
+                                    if (firstOffPhase) {
+                                        signOffParams.addFirstOffParam(param);
+                                    }
                                 }
                             }
                         }
@@ -3164,6 +3210,10 @@ public class DatabaseServiceImpl implements DatabaseService {
                 throw new DataException("Delay reason is required.");
             }
 
+            Boolean existingFirstOffQc = innerDsl.select(FIRST_OFF_JOB_QC)
+                    .from(JOB_PART_OPERATION)
+                    .where(JOB_PART_OPERATION.ID.eq(jobPart.operationId()))
+                    .fetchOne(FIRST_OFF_JOB_QC);
             innerDsl.insertInto(JOB_PART_OPERATION_DELAY)
                     .set(JOB_PART_OPERATION_DELAY.JOB_PART_OPERATION_ID, jobPart.operationId())
                     .set(JOB_PART_OPERATION_DELAY.OLD_JOB_PART_ID, existing.getJobPartId())
@@ -3192,6 +3242,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .set(JOB_PART_OPERATION_DELAY.OLD_ACTUAL_FINISH_AT,
                             existing.getActualFinishAt())
                     .set(JOB_PART_OPERATION_DELAY.OLD_FIRST_OFF_AT, existing.getFirstOffAt())
+                    .set(OLD_FIRST_OFF_JOB_QC, existingFirstOffQc)
                     .set(JOB_PART_OPERATION_DELAY.OLD_START_JOB_PART_PARAM_ID,
                             existing.getStartJobPartParamId())
                     .set(JOB_PART_OPERATION_DELAY.OLD_FIRST_OFF_JOB_PART_PARAM_ID,
@@ -3273,6 +3324,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                         signOffParams.getStartSignOffParam(newParams))
                 .set(JOB_PART_OPERATION.FIRST_OFF_JOB_PART_PARAM_ID,
                         signOffParams.getFirstOffSignOffParam(newParams))
+                .set(FIRST_OFF_JOB_QC, signOffParams.isFirstOffQc())
                 .set(JOB_PART_OPERATION.FINISH_JOB_PART_PARAM_ID,
                         signOffParams.getFinishSignOffParam(newParams))
                 .execute();

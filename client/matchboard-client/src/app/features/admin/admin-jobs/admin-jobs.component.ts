@@ -210,7 +210,7 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
             params: job.params,
             phases: job.phases
         })),
-        builderDirty: this.selectedPart() ? (this.jobBuilder?.hasPendingChanges?.() ?? false) : false
+        builderDirty: this.jobBuilder?.hasUnsavedChanges?.() ?? false
     }));
 
     ngAfterViewInit(): void {
@@ -236,7 +236,7 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
     }
 
     private canDiscardBuilderChanges(): Promise<boolean> {
-        if (!this.selectedPart() || !this.jobBuilder?.hasPendingChanges?.()) {
+        if (!this.jobBuilder?.hasUnsavedChanges?.()) {
             return Promise.resolve(true);
         }
 
@@ -432,7 +432,6 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
     onCancel() {
         this.selectedPart.set(null);
         this.jobBuilder.reset();
-        queueMicrotask(() => this.markClean());
     }
 
     async selectPart(job: ProductSelectedWithMap): Promise<void> {
@@ -532,7 +531,7 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
     async onSaveJob() {
         if (!this.canSaveJob()) return;
 
-        if (this.selectedPart() && this.jobBuilder?.hasPendingChanges?.()) {
+        if (this.jobBuilder?.hasUnsavedChanges?.()) {
             await this.promptService.alert(
                 'Please add/update or cancel the current part before saving the job.',
                 'Current part has changes'

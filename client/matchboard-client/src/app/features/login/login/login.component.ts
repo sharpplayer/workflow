@@ -1,11 +1,14 @@
 import {
+  AfterViewInit,
   Component,
   computed,
+  ElementRef,
   effect,
   inject,
   input,
   output,
   signal,
+  ViewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -40,6 +43,13 @@ export interface LoginResult {
   passwordReset: boolean;
   rpiNumber?: string;
   delayReason?: string;
+  firstOffQc?: boolean;
+}
+
+export interface LoginQcDetails {
+  material: string;
+  dimensions: string;
+  thickness: string;
 }
 
 @Component({
@@ -65,6 +75,7 @@ export interface LoginResult {
             spellcheck="false"
             (blur)="onUsernameBlur()"
             [disabled]="false"
+            #usernameInput
           />
         </div>
 
@@ -80,6 +91,7 @@ export interface LoginResult {
             [pattern]="isPinAvailable() ? '[0-9]*' : ''"
             [attr.inputmode]="isPinAvailable() ? 'numeric' : null"
             autocomplete="one-time-code"
+            #credentialInput
           />
           <span class="hint">{{ isPinAvailable() ? '4-digit PIN' : 'Password' }}</span>
         </div>
@@ -114,6 +126,36 @@ export interface LoginResult {
               (ngModelChange)="onDelayReasonChange($event)"
               (blur)="onDelayReasonBlur()"
             ></textarea>
+          </div>
+        }
+        @if(firstOffQc()) {
+          <div class="qc-check">
+            @if (firstOffQcDetails(); as details) {
+              <table class="qc-detail-table">
+                <tbody>
+                  <tr>
+                    <th>Material</th>
+                    <th>Dimensions</th>
+                    <th>Thickness</th>
+                  </tr>
+                  <tr>
+                    <td>{{ details.material }}</td>
+                    <td>{{ details.dimensions }}</td>
+                    <td>{{ details.thickness }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            }
+
+            <label class="field checkbox-field">
+              <span>QC check performed</span>
+              <input
+                type="checkbox"
+                name="firstOffQc"
+                [ngModel]="firstOffQcConfirmed()"
+                (ngModelChange)="onFirstOffQcChange($event)"
+              />
+            </label>
           </div>
         }
         @if (roleProvided()) {
@@ -164,7 +206,7 @@ export interface LoginResult {
   `,
   styleUrls: ['./login.component.css'],
 })
-export class LoginComponent {
+export class LoginComponent implements AfterViewInit {
   readonly username = input('');
   readonly role = input('');
   readonly mode = input<LoginMode>('password');
@@ -172,11 +214,16 @@ export class LoginComponent {
   readonly showCancel = input.required<boolean>();
   readonly rpi = input(false);
   readonly delayReason = input(false);
+  readonly firstOffQc = input(false);
+  readonly firstOffQcDetails = input<LoginQcDetails | null>(null);
 
   readonly loginSubmit = output<LoginResult>();
   readonly cancelled = output<void>();
 
   private readonly http = inject(HttpClient);
+
+  @ViewChild('usernameInput') private usernameInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('credentialInput') private credentialInput?: ElementRef<HTMLInputElement>;
 
   readonly typedUsername = signal('');
   readonly credential = signal('');
@@ -189,6 +236,7 @@ export class LoginComponent {
   readonly loadingOptions = signal(false);
   readonly rpiNumber = signal('');
   readonly delayReasonText = signal('');
+  readonly firstOffQcConfirmed = signal(false);
   readonly optionsErrorMsg = signal('');
 
   private normalizeUsername(value: string): string {
@@ -272,6 +320,7 @@ export class LoginComponent {
     if (this.isPinAvailable() && this.credential().length !== 4) return false;
     if (this.rpi() && !this.validRpiNumber()) return false;
     if (this.delayReason() && !this.validDelayReason()) return false;
+    if (this.firstOffQc() && !this.firstOffQcConfirmed()) return false;
     if (!this.selectedRole()) return false;
     if (this.roleProvided() && !this.roleAvailableForUser()) return false;
     return true;
@@ -339,6 +388,19 @@ export class LoginComponent {
       });
   }
 
+  ngAfterViewInit(): void {
+    queueMicrotask(() => this.focusInitialField());
+  }
+
+  private focusInitialField(): void {
+    const input = this.effectiveUsername()
+      ? this.credentialInput?.nativeElement
+      : this.usernameInput?.nativeElement;
+
+    input?.focus();
+    input?.select();
+  }
+
   onUsernameChange(value: string): void {
     this.optionsErrorMsg.set('');
     this.typedUsername.set(value);
@@ -392,6 +454,7 @@ export class LoginComponent {
       passwordReset: this.loginOptions().options.includes('reset'),
       rpiNumber: this.rpi() ? this.rpiNumber().trim() : undefined,
       delayReason: this.delayReason() ? this.delayReasonText().trim() : undefined,
+      firstOffQc: this.firstOffQc() ? this.firstOffQcConfirmed() : undefined,
     });
   }
 
@@ -424,5 +487,10 @@ export class LoginComponent {
 
   onDelayReasonBlur(): void {
     this.delayReasonText.set(this.delayReasonText().trim());
+  }
+
+  onFirstOffQcChange(value: boolean): void {
+    this.optionsErrorMsg.set('');
+    this.firstOffQcConfirmed.set(value);
   }
 }
