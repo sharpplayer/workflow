@@ -99,7 +99,9 @@ public interface DatabaseService {
 
     Result<Boolean> createSchedule(List<CreateScheduledJobPart> jobPartIds,
             Function<PhaseParamEvaluatorInput, ConfigValuePair> evaluator,
-            Function<CreateScheduledJobPart, String> palletNameProvider);
+            Function<CreateScheduledJobPart, String> palletNameProvider,
+            Integer delayedByUserId,
+            String delayReason);
 
     OptionalResult<Job> findJob(int jobId);
 

@@ -500,6 +500,11 @@
       rgba(59, 130, 246, 0.08) 16px);
 }
 
+.job-card.reschedule-target-job {
+  border: 3px solid #0f766e;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.24);
+}
+
 .schedule-day-banner {
   display: flex;
   justify-content: space-between;
@@ -565,6 +570,18 @@
   justify-content: space-between;
   gap: 12px;
   margin-top: 16px;
+}
+
+.schedule-actions button {
+  float: none;
+  margin: 0;
+}
+
+.schedule-actions__buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
 .schedule-actions__messages {

@@ -155,11 +155,32 @@ div[ng-reflect-ng-if="true"] {
 .validation-error-table th,
 .validation-error-table td {
   vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
 .validation-error-table tbody {
   max-height: 480px;
   overflow: auto;
+}
+
+.validation-error-table th:nth-child(1),
+.validation-error-table td:nth-child(1) {
+  width: 14%;
+}
+
+.validation-error-table th:nth-child(2),
+.validation-error-table td:nth-child(2) {
+  width: 10%;
+}
+
+.validation-error-table th:nth-child(3),
+.validation-error-table td:nth-child(3) {
+  width: 16%;
+}
+
+.validation-error-table th:nth-child(4),
+.validation-error-table td:nth-child(4) {
+  width: 60%;
 }
 
 .validation-error-table tbody tr:hover {

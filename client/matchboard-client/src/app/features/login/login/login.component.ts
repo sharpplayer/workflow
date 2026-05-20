@@ -26,6 +26,7 @@ export type LoginOption = 'password' | 'pin' | 'reset' | 'pinreset';
 export interface LoginOptions {
   options: LoginOption[];
   roles: string[];
+  loggedInOnDevice: boolean;
 }
 
 const ALL_NON_WORKSTATION_ROLES = 'All Non Workstation Roles';
@@ -38,6 +39,7 @@ export interface LoginResult {
   pinReset: boolean;
   passwordReset: boolean;
   rpiNumber?: string;
+  delayReason?: string;
 }
 
 @Component({
@@ -98,6 +100,22 @@ export interface LoginResult {
             />
           </div>
         }
+        @if(delayReason()) {
+          <div class="field">
+            <label>Delay Reason</label>
+            <textarea
+              rows="3"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="sentences"
+              spellcheck="true"
+              name="delayReason"
+              [ngModel]="delayReasonText()"
+              (ngModelChange)="onDelayReasonChange($event)"
+              (blur)="onDelayReasonBlur()"
+            ></textarea>
+          </div>
+        }
         @if (roleProvided()) {
           <div class="field">
             <label>Role</label>
@@ -153,6 +171,7 @@ export class LoginComponent {
   readonly authError = input('');
   readonly showCancel = input.required<boolean>();
   readonly rpi = input(false);
+  readonly delayReason = input(false);
 
   readonly loginSubmit = output<LoginResult>();
   readonly cancelled = output<void>();
@@ -165,9 +184,11 @@ export class LoginComponent {
   readonly loginOptions = signal<LoginOptions>({
     options: [],
     roles: [],
+    loggedInOnDevice: false,
   });
   readonly loadingOptions = signal(false);
   readonly rpiNumber = signal('');
+  readonly delayReasonText = signal('');
   readonly optionsErrorMsg = signal('');
 
   private normalizeUsername(value: string): string {
@@ -209,7 +230,9 @@ export class LoginComponent {
 
   readonly credentialLabel = computed(() => {
     if (this.isPin() && !this.isPinAvailable()) {
-      return 'Password (PIN not set)';
+      return this.loginOptions().loggedInOnDevice
+        ? 'Password (PIN not set)'
+        : 'Password (new login)';
     }
     return this.isPinAvailable() ? 'PIN' : 'Password';
   });
@@ -237,11 +260,18 @@ export class LoginComponent {
     return value.length > 0;
   });
 
+  readonly validDelayReason = computed(() => {
+    if (!this.delayReason()) return true;
+
+    return this.delayReasonText().trim().length > 0;
+  });
+
   readonly canSubmit = computed(() => {
     if (!this.effectiveUsername()) return false;
     if (!this.credential().trim()) return false;
     if (this.isPinAvailable() && this.credential().length !== 4) return false;
     if (this.rpi() && !this.validRpiNumber()) return false;
+    if (this.delayReason() && !this.validDelayReason()) return false;
     if (!this.selectedRole()) return false;
     if (this.roleProvided() && !this.roleAvailableForUser()) return false;
     return true;
@@ -262,7 +292,7 @@ export class LoginComponent {
           if (!username) {
             this.loadingOptions.set(false);
             this.optionsErrorMsg.set('');
-            return of<LoginOptions>({ options: [], roles: [] });
+            return of<LoginOptions>({ options: [], roles: [], loggedInOnDevice: false });
           }
 
           this.loadingOptions.set(true);
@@ -278,7 +308,11 @@ export class LoginComponent {
                 this.optionsErrorMsg.set(
                   this.getErrorMessage(err, 'Could not fetch login options.')
                 );
-                return of<LoginOptions>({ options: [], roles: [] });
+                return of<LoginOptions>({
+                  options: [],
+                  roles: [],
+                  loggedInOnDevice: false,
+                });
               })
             );
         }),
@@ -357,6 +391,7 @@ export class LoginComponent {
       pinReset: this.loginOptions().options.includes('pinreset'),
       passwordReset: this.loginOptions().options.includes('reset'),
       rpiNumber: this.rpi() ? this.rpiNumber().trim() : undefined,
+      delayReason: this.delayReason() ? this.delayReasonText().trim() : undefined,
     });
   }
 
@@ -380,5 +415,14 @@ export class LoginComponent {
 
   onRpiNumberBlur(): void {
     this.rpiNumber.set(this.rpiNumber().trim());
+  }
+
+  onDelayReasonChange(value: string): void {
+    this.optionsErrorMsg.set('');
+    this.delayReasonText.set(value);
+  }
+
+  onDelayReasonBlur(): void {
+    this.delayReasonText.set(this.delayReasonText().trim());
   }
 }

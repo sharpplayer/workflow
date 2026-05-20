@@ -2,6 +2,7 @@ package uk.co.matchboard.app.controller;
 
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -15,6 +16,7 @@ import uk.co.matchboard.app.exception.ExceptionHandler;
 import uk.co.matchboard.app.model.job.CreateJob;
 import uk.co.matchboard.app.model.job.CreateSchedule;
 import uk.co.matchboard.app.model.job.UpdateJob;
+import uk.co.matchboard.app.model.user.LoginUser;
 import uk.co.matchboard.app.service.JobService;
 
 @RestController
@@ -116,8 +118,18 @@ public class JobController {
     }
 
     @PostMapping("/schedule")
-    public ResponseEntity<?> createSchedule(@RequestBody CreateSchedule schedule) {
-        return jobService.createSchedule(schedule)
+    public ResponseEntity<?> createSchedule(
+            @CookieValue(value = DeviceController.DEVICE_COOKIE, required = false) String deviceId,
+            @RequestBody CreateSchedule schedule) {
+        return jobService.createSchedule(schedule, deviceId)
+                .fold(ResponseEntity::ok, ExceptionHandler::toResponse);
+    }
+
+    @PostMapping("/schedule/unlock")
+    public ResponseEntity<?> unlockScheduleReschedule(
+            @CookieValue(value = DeviceController.DEVICE_COOKIE, required = false) String deviceId,
+            @RequestBody LoginUser loginUser) {
+        return jobService.unlockScheduleReschedule(loginUser, deviceId)
                 .fold(ResponseEntity::ok, ExceptionHandler::toResponse);
     }
 

@@ -32,6 +32,11 @@ import {
         [jobs]="jobs"
         [initialScheduleDate]="scheduleDate"
         [majorProfileSetupProfiles]="majorProfileSetupProfiles"
+        [canRescheduleExistingSchedule]="canRescheduleExistingSchedule()"
+        [delayReason]="delayReason"
+        [delayUser]="delayUser"
+        [selectedOperationId]="selectedOperationId"
+        [returnUrl]="returnUrl"
         [restTimes]="restTimes">
       </app-admin-schedule>
     }
@@ -47,6 +52,11 @@ export class AdminSchedulePageComponent implements OnInit {
   jobs: SchedulableJobPart[] = [];
   majorProfileSetupProfiles: string[] = [];
   scheduleDate: string | null = null;
+  rescheduleUnlocked = false;
+  delayReason: string | null = null;
+  delayUser: string | null = null;
+  selectedOperationId: number | null = null;
+  returnUrl: string | null = null;
 
   loading = true;
   error: string | null = null;
@@ -58,6 +68,11 @@ export class AdminSchedulePageComponent implements OnInit {
   async ngOnInit(): Promise<void> {
     try {
       this.scheduleDate = this.route.snapshot.paramMap.get('date');
+      this.rescheduleUnlocked = this.route.snapshot.queryParamMap.get('reschedule') === '1';
+      this.delayReason = this.getDelayReasonFromNavigation();
+      this.delayUser = this.getDelayUserFromNavigation();
+      this.selectedOperationId = this.getSelectedOperationIdFromNavigation();
+      this.returnUrl = this.getReturnUrlFromNavigation();
 
       const [allMachines, jobs, majorProfileSetupProfiles] = await Promise.all([
         this.configService.getMachineList(),
@@ -95,6 +110,45 @@ export class AdminSchedulePageComponent implements OnInit {
       console.error('Failed to load major profile setup profiles', error);
       return ['FLEXIBOARD'];
     }
+  }
+
+  canRescheduleExistingSchedule(): boolean {
+    if (!this.scheduleDate) {
+      return false;
+    }
+
+    if (!this.rescheduleUnlocked) {
+      return false;
+    }
+
+    return !!this.delayReason && !!this.delayUser;
+  }
+
+  private getDelayReasonFromNavigation(): string | null {
+    const state = history.state as { delayReason?: unknown };
+    return typeof state.delayReason === 'string' && state.delayReason.trim()
+      ? state.delayReason.trim()
+      : null;
+  }
+
+  private getDelayUserFromNavigation(): string | null {
+    const state = history.state as { delayUser?: unknown };
+    return typeof state.delayUser === 'string' && state.delayUser.trim()
+      ? state.delayUser.trim()
+      : null;
+  }
+
+  private getSelectedOperationIdFromNavigation(): number | null {
+    const state = history.state as { selectedOperationId?: unknown };
+    const value = Number(state.selectedOperationId);
+    return Number.isInteger(value) ? value : null;
+  }
+
+  private getReturnUrlFromNavigation(): string | null {
+    const state = history.state as { returnUrl?: unknown };
+    return typeof state.returnUrl === 'string' && state.returnUrl.startsWith('/schedule/')
+      ? state.returnUrl
+      : null;
   }
 
   private async loadLockedSchedule(
@@ -140,6 +194,7 @@ export class AdminSchedulePageComponent implements OnInit {
       steps,
       productId: 0,
       locked: true,
+      started: !!job.actualStart,
       plannedStart: job.plannedStart,
       plannedFinish: job.plannedFinish,
       setupMinutes: job.setupMinutes,

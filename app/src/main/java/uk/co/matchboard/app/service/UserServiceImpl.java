@@ -215,8 +215,8 @@ public class UserServiceImpl implements UserService {
     public LoginOptions getOptions(String user, boolean loggedInOnDevice) {
         OptionalResult<User> userRecord = databaseService.findUser(normalizeUsername(user));
         return userRecord.fold(getUserLoginOptionsFunction(loggedInOnDevice),
-                _ -> new LoginOptions(List.of(LOGIN_OPT_PASSWORD), List.of(LOGIN_ADMIN)),
-                () -> new LoginOptions(List.of(LOGIN_OPT_PASSWORD), List.of(LOGIN_ADMIN)));
+                _ -> new LoginOptions(List.of(LOGIN_OPT_PASSWORD), List.of(LOGIN_ADMIN), false),
+                () -> new LoginOptions(List.of(LOGIN_OPT_PASSWORD), List.of(LOGIN_ADMIN), false));
     }
 
     @Nonnull
@@ -249,7 +249,7 @@ public class UserServiceImpl implements UserService {
             roles.add(LOGIN_ALL_NON_WORKSTATION_ROLES);
         }
 
-        return new LoginOptions(opts, roles);
+        return new LoginOptions(opts, roles, loggedInOnDevice);
     }
 
     private List<String> getNonWorkstationRoles(List<String> roles) {

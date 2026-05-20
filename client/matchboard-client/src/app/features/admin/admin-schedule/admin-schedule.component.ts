@@ -18,6 +18,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { Router } from '@angular/router';
 import moment, { Moment } from 'moment';
 import { MAT_MOMENT_DATE_ADAPTER_OPTIONS, MatMomentDateModule } from '@angular/material-moment-adapter';
 
@@ -280,6 +281,7 @@ interface MachineEntry {
                 [class.locked-job]="job.locked"
                 [class.related-job]="isRelatedJob(job)"
                 [class.selected-job]="isSelectedJob(job)"
+                [class.reschedule-target-job]="isRescheduleTargetJob(job)"
                 [style.top.px]="job.topPx"
                 [style.height.px]="job.heightPx"
                 (pointerdown)="startDrag($event, job)"
@@ -388,13 +390,25 @@ interface MachineEntry {
         }
       </div>
 
-      <button
-        type="button"
-        [disabled]="hasInvalidJobs() || isPastScheduleDay() || !hasSubmittableJobs() || submittingSig()"
-        (click)="submitSchedule()"
-      >
-        {{ submittingSig() ? 'Submitting...' : 'Submit schedule' }}
-      </button>
+      <div class="schedule-actions__buttons">
+        @if (isRescheduleEditMode()) {
+          <button
+            type="button"
+            [disabled]="submittingSig()"
+            (click)="cancelReschedule()"
+          >
+            Cancel
+          </button>
+        }
+
+        <button
+          type="button"
+          [disabled]="hasInvalidJobs() || isPastScheduleDay() || !hasSubmittableJobs() || submittingSig()"
+          (click)="submitSchedule()"
+        >
+          {{ submittingSig() ? 'Submitting...' : (isRescheduleEditMode() ? 'Reschedule' : 'Submit schedule') }}
+        </button>
+      </div>
     </div>
   `,
 })
@@ -402,9 +416,15 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
   readonly machines = input.required<MachineInput[]>();
   readonly jobs = input.required<SchedulableJobPart[]>();
   readonly majorProfileSetupProfiles = input<string[]>([]);
+  readonly canRescheduleExistingSchedule = input(false);
+  readonly delayReason = input<string | null>(null);
+  readonly delayUser = input<string | null>(null);
+  readonly selectedOperationId = input<number | null>(null);
+  readonly returnUrl = input<string | null>(null);
   readonly restTimes = input.required<RestTimesInput>();
   readonly initialScheduleDate = input<string | null>(null);
   readonly jobService = inject(JobService);
+  private readonly router = inject(Router);
 
   readonly pixelsPerMinute = 2;
   readonly minutesInDay = 24 * 60;
@@ -522,6 +542,8 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
   );
 
   readonly hasSubmittableJobs = computed(() =>
+    (!this.isViewingExistingSchedule() || this.canRescheduleExistingSchedule())
+    &&
     Object.values(this.jobsByMachine())
       .flat()
       .some(job => !job.locked)
@@ -922,6 +944,20 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
     return selected !== null && selected === job.jobNumber;
   }
 
+  isRescheduleTargetJob(job: ScheduledJob): boolean {
+    return this.isRescheduleEditMode()
+      && !!job.operationId
+      && job.operationId === this.selectedOperationId();
+  }
+
+  isRescheduleEditMode(): boolean {
+    return this.isViewingExistingSchedule() && this.canRescheduleExistingSchedule();
+  }
+
+  async cancelReschedule(): Promise<void> {
+    await this.returnToSourceSchedule();
+  }
+
   toggleRestCollapsed(id: string): void {
     this.restCollapsedOverrideSig.update(current => {
       const periods = this.restPeriods();
@@ -1087,28 +1123,13 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
     );
     const startMinute = this.adjustStart(rawStartMinute, logicalRanges);
 
-    const previewLane = [...currentList].map(j => ({ ...j }));
-    previewLane[currentIdx] = { ...job, startMinute };
-
-    const sortedPreviewLane = this.sortLaneJobs(previewLane, drag.uid);
-    const previewIndex = sortedPreviewLane.findIndex(j => j.uid === job.uid);
-    const previousJobOnMachine = previewIndex > 0 ? sortedPreviewLane[previewIndex - 1] : null;
-
-    const durationInfo = this.getEffectiveDuration(job, previousJobOnMachine, drag.machineId);
-    const endMinute = this.computeEnd(startMinute, durationInfo.effectiveDuration, logicalRanges);
-
     job.startMinute = startMinute;
-    job.endMinute = endMinute;
-    job.setupMinutes = durationInfo.setupMinutes;
-    job.effectiveDuration = durationInfo.effectiveDuration;
-
-    this.applyDurationMetrics(job);
-    this.applyVisualMetrics(job, periods);
 
     currentList[currentIdx] = job;
     snapshot[drag.machineId] = currentList;
-
-    this.draggedJobsByMachineSig.set({ ...snapshot });
+    this.draggedJobsByMachineSig.set(
+      this.insertAndCascadeLane(snapshot, drag.machineId, drag.uid)
+    );
   }
 
   @HostListener('document:pointerup', ['$event'])
@@ -1266,7 +1287,7 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
         breakMinutes: job.breakMinutes ?? 0,
 
         effectiveDuration: durationInfo.effectiveDuration,
-        locked: !!job.locked,
+        locked: !!job.locked && (job.started || !this.canRescheduleExistingSchedule()),
       };
 
       this.applyDurationMetrics(scheduled);
@@ -1826,6 +1847,7 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
           const plannedFinishAt = this.toPlannedDateTime(scheduledDate, job.endMinute);
 
           return {
+            operationId: job.operationId,
             jobId: job.jobId,
             jobPartId: job.jobPartId,
             machineId: job.machineId,
@@ -1843,9 +1865,13 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
           };
         });
 
-      await this.jobService.submitSchedule(jobParts);
+      await this.jobService.submitSchedule(jobParts, this.delayReason(), this.delayUser());
 
       this.submitSuccessSig.set('Schedule submitted.');
+
+      if (this.isRescheduleEditMode()) {
+        await this.returnToSourceSchedule();
+      }
     } catch (error) {
       console.error('Failed to submit schedule', error);
       this.submitErrorSig.set(
@@ -1861,6 +1887,10 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
       .startOf('day')
       .add(minuteOfDay, 'minutes')
       .toISOString();
+  }
+
+  private async returnToSourceSchedule(): Promise<void> {
+    await this.router.navigateByUrl(this.returnUrl() ?? '/schedule');
   }
 
   private getScheduleDayStart(): Moment {

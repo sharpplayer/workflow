@@ -124,7 +124,17 @@ button:disabled {
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
     width: 100%;
     box-sizing: border-box;
+}
+
+.field textarea {
+    resize: vertical;
+    min-height: 4.5rem;
+    padding: .4rem .6rem;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font: inherit;
 }

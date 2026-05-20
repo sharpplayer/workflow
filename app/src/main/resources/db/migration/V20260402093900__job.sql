@@ -132,15 +132,37 @@ CREATE INDEX IF NOT EXISTS idx_job_part_operation_machine_date_status_queue
 
 CREATE TABLE job_part_operation_delay
 (
-    id                     SERIAL PRIMARY KEY,
-    job_part_operation_id  INTEGER     NOT NULL,
-    old_scheduled_for_date DATE,
-    new_scheduled_for_date DATE,
-    old_machine_id         INTEGER,
-    new_machine_id         INTEGER,
-    old_queue_position     INTEGER,
-    new_queue_position     INTEGER,
-    reason                 TEXT        NOT NULL,
-    delayed_by_user_id     INTEGER     NOT NULL,
-    delayed_at             TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    id                                  SERIAL PRIMARY KEY,
+    job_part_operation_id               INTEGER     NOT NULL,
+    old_job_part_id                     INTEGER     NOT NULL,
+    old_machine_id                      INTEGER     NOT NULL,
+    old_step_number                     INTEGER     NOT NULL,
+    old_quantity                        INTEGER     NOT NULL,
+    old_planned_start_at                TIMESTAMPTZ,
+    old_planned_finish_at               TIMESTAMPTZ,
+    old_setup_minutes                   INTEGER     NOT NULL,
+    old_break_minutes                   INTEGER     NOT NULL,
+    old_pack_minutes                    INTEGER     NOT NULL,
+    old_planned_minutes                 INTEGER     NOT NULL,
+    old_scheduled_for_date              DATE        NOT NULL,
+    old_machine_queue_position          INTEGER,
+    old_status                          INTEGER,
+    old_ready_at                        TIMESTAMPTZ,
+    old_actual_start_at                 TIMESTAMPTZ,
+    old_actual_finish_at                TIMESTAMPTZ,
+    old_first_off_at                    TIMESTAMPTZ,
+    old_start_job_part_param_id         INTEGER,
+    old_first_off_job_part_param_id     INTEGER,
+    old_finish_job_part_param_id        INTEGER,
+    old_created_at                      TIMESTAMPTZ NOT NULL,
+    new_planned_start_at                TIMESTAMPTZ,
+    new_break_minutes                   INTEGER     NOT NULL,
+    new_planned_finish_at               TIMESTAMPTZ,
+    reason                              TEXT        NOT NULL,
+    delayed_by_user_id                  INTEGER     NOT NULL,
+    delayed_at                          TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX IF NOT EXISTS idx_job_part_operation_delay_delayed_at_old_step_number_old_machine_queue_position
+    ON job_part_operation_delay (delayed_at, old_step_number, old_machine_queue_position);
+

@@ -56,6 +56,7 @@ export interface SchedulableJobPart {
   steps: number;
   productId: number;
   locked?: boolean;
+  started?: boolean;
   plannedStart?: string | null;
   plannedFinish?: string | null;
   setupMinutes?: number;
@@ -223,6 +224,7 @@ interface JobActivityViews {
 }
 
 export interface CreateScheduledJobPart {
+  operationId?: number;
   jobId: number;
   jobPartId: number;
   machineId: number;
@@ -524,16 +526,34 @@ export class JobService {
     return schedules.schedules;
   }
 
-  async submitSchedule(jobParts: CreateScheduledJobPart[]) {
+  async submitSchedule(
+    jobParts: CreateScheduledJobPart[],
+    delayReason?: string | null,
+    delayUser?: string | null
+  ) {
     try {
       return await firstValueFrom(
-        this.http.post<boolean>(`${API_BASE_URL}/api/schedule`, { jobParts },
+        this.http.post<boolean>(`${API_BASE_URL}/api/schedule`, { jobParts, delayReason, delayUser },
           { withCredentials: true })
       );
     } catch (err) {
       throw new Error(this.getErrorMessage(err, 'Failed to submit schedule.'));
     }
 
+  }
+
+  async unlockScheduleReschedule(username: string, password: string, role: string): Promise<boolean> {
+    try {
+      return await firstValueFrom(
+        this.http.post<boolean>(
+          `${API_BASE_URL}/api/schedule/unlock`,
+          { username, password, role, pin: false },
+          { withCredentials: true }
+        )
+      );
+    } catch (err) {
+      throw new Error(this.getErrorMessage(err, 'Failed to unlock rescheduling.'));
+    }
   }
 
   getJobRef(jobNumber: number) {

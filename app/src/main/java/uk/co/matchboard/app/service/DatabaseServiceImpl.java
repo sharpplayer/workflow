@@ -16,6 +16,7 @@ import static uk.co.matchboard.generated.Tables.CONFIGURATION;
 import static uk.co.matchboard.generated.Tables.CUSTOMER;
 import static uk.co.matchboard.generated.Tables.JOB;
 import static uk.co.matchboard.generated.Tables.JOB_PART;
+import static uk.co.matchboard.generated.Tables.JOB_PART_OPERATION_DELAY;
 import static uk.co.matchboard.generated.Tables.JOB_PART_OPERATION;
 import static uk.co.matchboard.generated.Tables.JOB_PART_PARAMS;
 import static uk.co.matchboard.generated.Tables.JOB_PART_PHASES;
@@ -116,6 +117,7 @@ import uk.co.matchboard.app.model.wastage.Wastage;
 import uk.co.matchboard.app.model.wastage.WastageView;
 import uk.co.matchboard.generated.tables.records.CarrierRecord;
 import uk.co.matchboard.generated.tables.records.CustomerRecord;
+import uk.co.matchboard.generated.tables.records.JobPartOperationRecord;
 import uk.co.matchboard.generated.tables.records.JobPartParamsRecord;
 import uk.co.matchboard.generated.tables.records.JobPartRecord;
 import uk.co.matchboard.generated.tables.records.JobRecord;
@@ -2642,6 +2644,7 @@ public class DatabaseServiceImpl implements DatabaseService {
             if (fromDate == null) {
                 condition = condition.and(
                         JOB_PART_OPERATION.STATUS.in(
+                                        JobStatus.AWAITING.getCode(),
                                         JobStatus.SCHEDULED.getCode(),
                                         JobStatus.STARTED.getCode(),
                                         JobStatus.READY.getCode())
@@ -2854,7 +2857,9 @@ public class DatabaseServiceImpl implements DatabaseService {
     @Override
     public Result<Boolean> createSchedule(List<CreateScheduledJobPart> jobPartIds,
             Function<PhaseParamEvaluatorInput, ConfigValuePair> paramConfigEvaluator,
-            Function<CreateScheduledJobPart, String> palletNameProvider) {
+            Function<CreateScheduledJobPart, String> palletNameProvider,
+            Integer delayedByUserId,
+            String delayReason) {
         if (jobPartIds == null || jobPartIds.isEmpty()) {
             return Result.of(false);
         }
@@ -2872,8 +2877,11 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 .from(JOB_PART_OPERATION)
                                 .where(JOB_PART_OPERATION.SCHEDULED_FOR_DATE.eq(scheduledDate))
                 );
+                boolean includesExistingOperations = jobPartIds.stream()
+                        .anyMatch(jobPart -> scheduledDate.equals(jobPart.scheduledDate())
+                                && jobPart.operationId() != null);
 
-                if (scheduleExists) {
+                if (scheduleExists && !includesExistingOperations) {
                     throw new DuplicateScheduleException(scheduledDate);
                 }
             }
@@ -2886,9 +2894,35 @@ public class DatabaseServiceImpl implements DatabaseService {
                 Set<Integer> initialisedJobParts = new HashSet<>();
                 Map<Integer, List<PhaseData>> jobPartPhases = new HashMap<>();
                 Map<Integer, Product> products = new HashMap<>();
+                List<Integer> existingOperationIds = jobPartIds.stream()
+                        .map(CreateScheduledJobPart::operationId)
+                        .filter(Objects::nonNull)
+                        .toList();
+                Map<Integer, JobPartOperationRecord> existingOperations =
+                        existingOperationIds.isEmpty()
+                                ? Map.of()
+                                : innerDsl.selectFrom(JOB_PART_OPERATION)
+                                        .where(JOB_PART_OPERATION.ID.in(existingOperationIds))
+                                        .fetchMap(JOB_PART_OPERATION.ID);
+
+                if (!existingOperationIds.isEmpty()) {
+                    innerDsl.update(JOB_PART_OPERATION)
+                            .set(JOB_PART_OPERATION.MACHINE_QUEUE_POSITION, (Integer) null)
+                            .where(JOB_PART_OPERATION.ID.in(existingOperationIds))
+                            .execute();
+                }
 
                 for (CreateScheduledJobPart jobPart : jobPartIds) {
                     MachinePhaseSignoffParams signOffParams = new MachinePhaseSignoffParams();
+                    updatedJobs.add(jobPart.jobId());
+                    position += 100;
+
+                    if (jobPart.operationId() != null) {
+                        updateScheduleItem(jobPart, innerDsl, position, delayedByUserId,
+                                delayReason, existingOperations.get(jobPart.operationId()));
+                        continue;
+                    }
+
                     var product = products.computeIfAbsent(jobPart.productId(),
                             this::getKnownProduct);
                     Map<UUID, JobPartParam> newParams = new HashMap<>();
@@ -3036,9 +3070,6 @@ public class DatabaseServiceImpl implements DatabaseService {
                                         phaseRunData, now));
 
                     }
-                    updatedJobs.add(jobPart.jobId());
-                    position += 100;
-
                     innerDsl.update(JOB_PART)
                             .set(JOB_PART.STATUS, JobStatus.SCHEDULED.getCode())
                             .where(JOB_PART.ID.eq(jobPart.jobPartId()))
@@ -3061,6 +3092,95 @@ public class DatabaseServiceImpl implements DatabaseService {
                 return true;
             });
         });
+    }
+
+    private static void updateScheduleItem(CreateScheduledJobPart jobPart, DSLContext innerDsl,
+            int position, Integer delayedByUserId, String delayReason,
+            JobPartOperationRecord existing) {
+        if (existing == null) {
+            throw new DataException("Scheduled job part operation not found.");
+        }
+
+        if (existing.getActualStartAt() != null || existing.getActualFinishAt() != null) {
+            throw new DataException("Scheduled job part cannot be rescheduled once it has started.");
+        }
+
+        boolean changed = !Objects.equals(existing.getScheduledForDate(), jobPart.scheduledDate())
+                || !Objects.equals(existing.getPlannedStartAt(), jobPart.plannedStartAt())
+                || !Objects.equals(existing.getBreakMinutes(), jobPart.breakMinutes())
+                || !Objects.equals(existing.getPlannedFinishAt(), jobPart.plannedFinishAt());
+
+        if (changed) {
+            if (delayedByUserId == null) {
+                throw new DataException("Reschedule user is required.");
+            }
+
+            if (delayReason == null || delayReason.isBlank()) {
+                throw new DataException("Delay reason is required.");
+            }
+
+            innerDsl.insertInto(JOB_PART_OPERATION_DELAY)
+                    .set(JOB_PART_OPERATION_DELAY.JOB_PART_OPERATION_ID, jobPart.operationId())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_JOB_PART_ID, existing.getJobPartId())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID, existing.getMachineId())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_STEP_NUMBER, existing.getStepNumber())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_QUANTITY, existing.getQuantity())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_PLANNED_START_AT,
+                            existing.getPlannedStartAt())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_PLANNED_FINISH_AT,
+                            existing.getPlannedFinishAt())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_SETUP_MINUTES,
+                            existing.getSetupMinutes())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_BREAK_MINUTES,
+                            existing.getBreakMinutes())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_PACK_MINUTES, existing.getPackMinutes())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_PLANNED_MINUTES,
+                            existing.getPlannedMinutes())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_SCHEDULED_FOR_DATE,
+                            existing.getScheduledForDate())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_MACHINE_QUEUE_POSITION,
+                            existing.getMachineQueuePosition())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_STATUS, existing.getStatus())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_READY_AT, existing.getReadyAt())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_ACTUAL_START_AT,
+                            existing.getActualStartAt())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_ACTUAL_FINISH_AT,
+                            existing.getActualFinishAt())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_FIRST_OFF_AT, existing.getFirstOffAt())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_START_JOB_PART_PARAM_ID,
+                            existing.getStartJobPartParamId())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_FIRST_OFF_JOB_PART_PARAM_ID,
+                            existing.getFirstOffJobPartParamId())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_FINISH_JOB_PART_PARAM_ID,
+                            existing.getFinishJobPartParamId())
+                    .set(JOB_PART_OPERATION_DELAY.OLD_CREATED_AT, existing.getCreatedAt())
+                    .set(JOB_PART_OPERATION_DELAY.NEW_PLANNED_START_AT, jobPart.plannedStartAt())
+                    .set(JOB_PART_OPERATION_DELAY.NEW_BREAK_MINUTES, jobPart.breakMinutes())
+                    .set(JOB_PART_OPERATION_DELAY.NEW_PLANNED_FINISH_AT,
+                            jobPart.plannedFinishAt())
+                    .set(JOB_PART_OPERATION_DELAY.REASON, delayReason.trim())
+                    .set(JOB_PART_OPERATION_DELAY.DELAYED_BY_USER_ID, delayedByUserId)
+                    .execute();
+        }
+
+        int updated = innerDsl.update(JOB_PART_OPERATION)
+                .set(JOB_PART_OPERATION.MACHINE_ID, jobPart.machineId())
+                .set(JOB_PART_OPERATION.STEP_NUMBER, jobPart.stepNumber())
+                .set(JOB_PART_OPERATION.QUANTITY, jobPart.quantity())
+                .set(JOB_PART_OPERATION.PLANNED_START_AT, jobPart.plannedStartAt())
+                .set(JOB_PART_OPERATION.PLANNED_FINISH_AT, jobPart.plannedFinishAt())
+                .set(JOB_PART_OPERATION.SETUP_MINUTES, jobPart.setupMinutes())
+                .set(JOB_PART_OPERATION.PLANNED_MINUTES, jobPart.plannedMinutes())
+                .set(JOB_PART_OPERATION.BREAK_MINUTES, jobPart.breakMinutes())
+                .set(JOB_PART_OPERATION.PACK_MINUTES, jobPart.packMinutes())
+                .set(JOB_PART_OPERATION.SCHEDULED_FOR_DATE, jobPart.scheduledDate())
+                .set(JOB_PART_OPERATION.MACHINE_QUEUE_POSITION, position)
+                .where(JOB_PART_OPERATION.ID.eq(jobPart.operationId()))
+                .execute();
+
+        if (updated == 0) {
+            throw new DataException("Scheduled job part cannot be rescheduled once it has started.");
+        }
     }
 
     private static void updateJobStatus(Integer jobId, DSLContext innerDsl) {

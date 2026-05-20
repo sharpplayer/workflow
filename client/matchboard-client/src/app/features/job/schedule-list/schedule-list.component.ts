@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -70,6 +71,10 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
         <h2>{{ machineName() }}</h2>
       }
 
+      @if (rescheduleError()) {
+        <div class="error-message">{{ rescheduleError() }}</div>
+      }
+
       <table>
         <thead>
           <tr>
@@ -82,22 +87,23 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
             <th>Orientation</th>
             <th>Dimensions</th>
             <th>Thickness</th>
-            <th>Setup (mins)</th>
-            <th>Planned Start</th>
+            <th class="wrap-heading">Setup (mins)</th>
+            <th class="wrap-heading">Planned Start</th>
             <th>Break</th>
-            <th>Planned End</th>
-            <th>Actual Start</th>
+            <th class="wrap-heading">Planned End</th>
+            <th class="wrap-heading">Actual Start</th>
 
             @if (showFirstOffColumn()) {
-              <th>First Off</th>
+              <th class="wrap-heading">First Off</th>
             }
 
             @if (showRpiColumn()) {
               <th>New RPI</th>
             }
-            <th>Actual End</th>
+            <th class="wrap-heading">Actual End</th>
             <th>Variance</th>
             <th>Status</th>
+            <th>Reschedule</th>
           </tr>
         </thead>
 
@@ -217,6 +223,16 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                 </td>
 
                 <td>{{ getStatus(job.status) }}</td>
+                <td>
+                  <button
+                    type="button"
+                    class="reschedule-button"
+                    [disabled]="unlockingReschedule() || !canRequestReschedule(job)"
+                    (click)="unlockReschedule(job)"
+                  >
+                    {{ unlockingReschedule() ? 'Unlocking...' : 'Reschedule' }}
+                  </button>
+                </td>
               </tr>
             }
           }
@@ -270,6 +286,7 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   private authService = inject(AuthService);
   private realtimeEvents = inject(RealtimeEventsService);
   private destroyRef = inject(DestroyRef);
+  private router = inject(Router);
 
   machines = signal<MachineInput[]>([]);
   jobs = signal<ScheduledJobPartView[]>([]);
@@ -279,6 +296,8 @@ export class ScheduleListComponent implements OnInit, OnChanges {
 
   loading = signal(false);
   error = signal('');
+  unlockingReschedule = signal(false);
+  rescheduleError = signal<string | null>(null);
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
 
   rpiDialogJob = signal<ScheduledJobPartView | null>(null);
@@ -311,7 +330,7 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   }
 
   getColumnCount(): number {
-    return 18 + (this.showFirstOffColumn() ? 1 : 0) + (this.showRpiColumn() ? 1 : 0);
+    return 19 + (this.showFirstOffColumn() ? 1 : 0) + (this.showRpiColumn() ? 1 : 0);
   }
 
   onRpiChange(value: string): void {
@@ -374,6 +393,62 @@ export class ScheduleListComponent implements OnInit, OnChanges {
       this.error.set(
         err instanceof Error ? err.message : 'Failed to sign off.'
       );
+    }
+  }
+
+  canRequestReschedule(job: ScheduledJobPartView): boolean {
+    return this.hasMachineIdInput()
+      && !job.actualStart
+      && this.getRescheduleDate(job) != null;
+  }
+
+  async unlockReschedule(job: ScheduledJobPartView): Promise<void> {
+    const scheduleDate = this.getRescheduleDate(job);
+
+    if (!scheduleDate || !this.canRequestReschedule(job) || this.unlockingReschedule()) {
+      return;
+    }
+
+    this.unlockingReschedule.set(true);
+    this.rescheduleError.set(null);
+
+    try {
+      const result = await this.authService.open({
+        forcePassword: true,
+        delayReason: true,
+        submit: async loginResult => {
+          if (!loginResult.delayReason?.trim()) {
+            throw new Error('Delay reason is required.');
+          }
+
+          await this.jobService.unlockScheduleReschedule(
+            loginResult.username,
+            loginResult.credential,
+            loginResult.role
+          );
+        }
+      });
+
+      if (!result) {
+        return;
+      }
+
+      await this.router.navigate(['/schedule/reschedule', scheduleDate], {
+        queryParams: { reschedule: '1' },
+        state: {
+          delayReason: result.delayReason,
+          delayUser: result.username,
+          selectedOperationId: job.operationId,
+          returnUrl: this.router.url
+        }
+      });
+    } catch (error) {
+      console.error('Failed to unlock reschedule', error);
+      this.rescheduleError.set(
+        this.getErrorMessage(error, 'Failed to unlock rescheduling.')
+      );
+    } finally {
+      this.unlockingReschedule.set(false);
     }
   }
 
@@ -506,6 +581,30 @@ export class ScheduleListComponent implements OnInit, OnChanges {
     return date == null ? null : date.format(UK_DATE_FORMATS.storage);
   }
 
+  private getRescheduleDate(job: ScheduledJobPartView): string | null {
+    const selectedDate = this.buildDateStringOrNull();
+
+    if (selectedDate) {
+      return selectedDate;
+    }
+
+    if (!job.plannedStart) {
+      return null;
+    }
+
+    const parsed = moment.parseZone(job.plannedStart);
+    return parsed.isValid() ? parsed.format(UK_DATE_FORMATS.storage) : null;
+  }
+
+  private getErrorMessage(error: unknown, fallback: string): string {
+    const err = error as {
+      error?: { message?: string };
+      message?: string;
+    };
+
+    return err?.error?.message || err?.message || fallback;
+  }
+
   private syncDateInput(): void {
     const date = this.date();
     if (!date) {
@@ -545,16 +644,30 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   }
 
   hasVariance(job: ScheduledJobPartView): boolean {
-    return !!job.plannedFinish && !!job.actualFinish;
+    return this.getVarianceMinutes(job) != null;
   }
 
   getVarianceMinutes(job: ScheduledJobPartView): number | null {
-    if (!job.plannedFinish || !job.actualFinish) return null;
+    if (job.status === JobStatus.AWAITING || job.status === JobStatus.READY) {
+      if (!job.plannedStart) return null;
+
+      const plannedStart = moment.parseZone(job.plannedStart);
+      if (!plannedStart.isValid()) return null;
+
+      return plannedStart.diff(moment(), 'minutes');
+    }
+
+    if (!job.plannedFinish) return null;
 
     const planned = moment.parseZone(job.plannedFinish);
-    const actual = moment.parseZone(job.actualFinish);
+    if (!planned.isValid()) return null;
 
-    if (!planned.isValid() || !actual.isValid()) return null;
+    if (!job.actualFinish) {
+      return planned.diff(moment(), 'minutes');
+    }
+
+    const actual = moment.parseZone(job.actualFinish);
+    if (!actual.isValid()) return null;
 
     return planned.diff(actual, 'minutes');
   }
@@ -562,6 +675,14 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   formatVariance(job: ScheduledJobPartView): string {
     const mins = this.getVarianceMinutes(job);
     if (mins == null) return '';
+
+    if (
+      job.status !== JobStatus.AWAITING
+      && job.status !== JobStatus.READY
+      && !job.actualFinish
+    ) {
+      return mins >= 0 ? 'On time' : 'Delayed';
+    }
 
     const sign = mins >= 0 ? '+' : '-';
     const abs = Math.abs(mins);

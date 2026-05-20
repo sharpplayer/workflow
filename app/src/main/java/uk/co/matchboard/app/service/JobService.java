@@ -17,6 +17,7 @@ import uk.co.matchboard.app.model.job.ScheduledJobPartViews;
 import uk.co.matchboard.app.model.job.ScheduledJobPhases;
 import uk.co.matchboard.app.model.job.UpdateJob;
 import uk.co.matchboard.app.model.product.PhaseSignOff;
+import uk.co.matchboard.app.model.user.LoginUser;
 
 public interface JobService {
 
@@ -36,7 +37,9 @@ public interface JobService {
 
     Result<ScheduledJobPartViews> getScheduleForDate(String date);
 
-    Result<Boolean> createSchedule(CreateSchedule schedule);
+    Result<Boolean> createSchedule(CreateSchedule schedule, String deviceId);
+
+    Result<Boolean> unlockScheduleReschedule(LoginUser loginUser, String deviceId);
 
     OptionalResult<JobWithOnePart> nextJob(String role);
 

@@ -16,7 +16,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.core.io.UrlResource;
@@ -26,12 +28,14 @@ import org.springframework.web.multipart.MultipartFile;
 import uk.co.matchboard.app.exception.InvalidCustomerException;
 import uk.co.matchboard.app.exception.InvalidJobException;
 import uk.co.matchboard.app.exception.InvalidPathException;
+import uk.co.matchboard.app.exception.InvalidRoleException;
 import uk.co.matchboard.app.exception.InvalidSignOffException;
 import uk.co.matchboard.app.functional.OptionalResult;
 import uk.co.matchboard.app.functional.Result;
 import uk.co.matchboard.app.functional.TryUtils;
 import uk.co.matchboard.app.model.config.ConfigValuePair;
 import uk.co.matchboard.app.model.config.Customer;
+import uk.co.matchboard.app.model.config.KeyValuePair;
 import uk.co.matchboard.app.model.job.CreateJob;
 import uk.co.matchboard.app.model.job.CreateJobPart;
 import uk.co.matchboard.app.model.job.CreateSchedule;
@@ -55,13 +59,16 @@ import uk.co.matchboard.app.model.job.UpdateJob;
 import uk.co.matchboard.app.model.product.Machine;
 import uk.co.matchboard.app.model.product.PhaseParamEvaluatorInput;
 import uk.co.matchboard.app.model.product.PhaseSignOff;
+import uk.co.matchboard.app.model.user.LoginUser;
 
 @Service
 public class JobServiceImpl implements JobService {
 
     private static final int SCHEDULE_LOOKBACK_DAYS = 3;
     private static final String CONFIG_PALLET_NAME_FORMAT = "PALLETNAMEFORMAT";
+    private static final String CONFIG_RESCHEDULE_ROLES = "RESCHEDULEROLES";
     private static final String DEFAULT_PALLET_NAME_FORMAT = "{LETTER}";
+    private static final int RESCHEDULE_UNLOCK_SECONDS = 10 * 60;
 
     public enum RoleMatch {
         NOT_THIS_ROLE,
@@ -81,18 +88,32 @@ public class JobServiceImpl implements JobService {
 
     }
 
+    private record RescheduleUnlock(String username, String role, int userId, Instant expiresAt) {
+
+    }
+
     private final DatabaseService databaseService;
 
     private final ConfigurationService configurationService;
 
     private final RealtimeEventService realtimeEventService;
 
+    private final SessionService sessionService;
+
+    private final UserService userService;
+
+    private final Map<String, RescheduleUnlock> rescheduleUnlocks = new ConcurrentHashMap<>();
+
     public JobServiceImpl(DatabaseService databaseService,
             ConfigurationService configurationService,
-            RealtimeEventService realtimeEventService) {
+            RealtimeEventService realtimeEventService,
+            SessionService sessionService,
+            UserService userService) {
         this.databaseService = databaseService;
         this.configurationService = configurationService;
         this.realtimeEventService = realtimeEventService;
+        this.sessionService = sessionService;
+        this.userService = userService;
     }
 
     @Override
@@ -323,14 +344,120 @@ public class JobServiceImpl implements JobService {
     }
 
     @Override
-    public Result<Boolean> createSchedule(CreateSchedule schedule) {
-        Result<Boolean> result = databaseService.createSchedule(schedule.jobParts(),
-                this::evaluator,
-                this::getInitialPalletName);
+    public Result<Boolean> createSchedule(CreateSchedule schedule, String deviceId) {
+        Result<Boolean> result = getRescheduleUserId(schedule, deviceId)
+                .flatMap(delayedByUserId -> databaseService.createSchedule(schedule.jobParts(),
+                        this::evaluator,
+                        this::getInitialPalletName,
+                        delayedByUserId,
+                        schedule.delayReason()));
 
         result.ifSuccess(_ -> realtimeEventService.publishScheduleChanged(
                 uk.co.matchboard.app.model.event.ScheduleChangedEvent.all()));
+        result.ifSuccess(_ -> {
+            if (isReschedule(schedule)) {
+                clearRescheduleUnlock(deviceId);
+            }
+        });
         return result;
+    }
+
+    @Override
+    public Result<Boolean> unlockScheduleReschedule(LoginUser loginUser, String deviceId) {
+        if (deviceId == null || deviceId.isBlank()) {
+            return Result.failure(new InvalidRoleException("none", CONFIG_RESCHEDULE_ROLES));
+        }
+
+        return getAllowedRescheduleRoles()
+                .flatMap(allowedRoles -> userService.login(
+                                loginUser.username(),
+                                loginUser.password(),
+                                loginUser.role())
+                        .flatMap(user -> {
+                            String role = loginUser.role().trim().toUpperCase();
+                            boolean allowed = allowedRoles.contains(role);
+
+                            if (!allowed) {
+                                return Result.failure(new InvalidRoleException(
+                                        loginUser.role(),
+                                        CONFIG_RESCHEDULE_ROLES));
+                            }
+
+                            rescheduleUnlocks.put(normalizeDeviceId(deviceId),
+                                    new RescheduleUnlock(
+                                            user.username(),
+                                            role,
+                                            user.id(),
+                                            Instant.now().plusSeconds(RESCHEDULE_UNLOCK_SECONDS)));
+                            return Result.of(true);
+                        }));
+    }
+
+    private Result<Integer> getRescheduleUserId(CreateSchedule schedule, String deviceId) {
+        if (!isReschedule(schedule)) {
+            return Result.of(null);
+        }
+
+        if (deviceId == null || deviceId.isBlank()) {
+            return Result.failure(new InvalidRoleException("none", CONFIG_RESCHEDULE_ROLES));
+        }
+
+        if (schedule.delayReason() == null || schedule.delayReason().isBlank()) {
+            return Result.failure(new InvalidSignOffException("Delay reason is required."));
+        }
+
+        return getAllowedRescheduleRoles()
+                .flatMap(allowedRoles -> {
+                    var unlock = rescheduleUnlocks.get(normalizeDeviceId(deviceId));
+
+                    if (unlock == null || unlock.expiresAt().isBefore(Instant.now())) {
+                        clearRescheduleUnlock(deviceId);
+                        return Result.failure(new InvalidRoleException(
+                                "none",
+                                CONFIG_RESCHEDULE_ROLES));
+                    }
+
+                    if (!allowedRoles.contains(unlock.role())) {
+                        return Result.failure(new InvalidRoleException(
+                                unlock.role(),
+                                CONFIG_RESCHEDULE_ROLES));
+                    }
+
+                    if (schedule.delayUser() != null
+                            && !schedule.delayUser().isBlank()
+                            && !unlock.username().equalsIgnoreCase(schedule.delayUser().trim())) {
+                        return Result.failure(new InvalidRoleException(
+                                schedule.delayUser(),
+                                CONFIG_RESCHEDULE_ROLES));
+                    }
+
+                    return Result.of(unlock.userId());
+                });
+    }
+
+    private boolean isReschedule(CreateSchedule schedule) {
+        return schedule.jobParts() != null
+                && schedule.jobParts().stream().anyMatch(jobPart -> jobPart.operationId() != null);
+    }
+
+    private String normalizeDeviceId(String deviceId) {
+        return deviceId == null ? "" : deviceId.trim();
+    }
+
+    private void clearRescheduleUnlock(String deviceId) {
+        rescheduleUnlocks.remove(normalizeDeviceId(deviceId));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Result<Set<String>> getAllowedRescheduleRoles() {
+        return configurationService.getConfig(CONFIG_RESCHEDULE_ROLES)
+                .fold(
+                        config -> Result.of(((List<KeyValuePair>) config.value()).stream()
+                                .map(item -> item.value().trim().toUpperCase())
+                                .filter(role -> !role.isBlank())
+                                .collect(Collectors.toSet())),
+                        _ -> Result.of(Set.of(UserServiceImpl.LOGIN_ADMIN))
+                );
     }
 
     @Override

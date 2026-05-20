@@ -159,6 +159,8 @@ export class AuthService {
     username?: string;
     role?: string;
     rpi?: boolean;
+    forcePassword?: boolean;
+    delayReason?: boolean;
     submit?: (loginResult: LoginResult) => Promise<void>;
   }): Promise<LoginResult | null> {
     const result$ = new Subject<LoginResult | null>();
@@ -243,12 +245,15 @@ export class AuthService {
       const username = params.username ?? '';
       const role = params.role ?? '';
       const mode: 'pin' | 'password' =
-        username && this.deviceService.isUserLoggedIn(username) ? 'pin' : 'password';
+        !params.forcePassword && username && this.deviceService.isUserLoggedIn(username)
+          ? 'pin'
+          : 'password';
       ref.setInput('username', username);
       ref.setInput('role', role);
       ref.setInput('mode', mode);
       ref.setInput('showCancel', true);
       ref.setInput('rpi', params.rpi ?? false)
+      ref.setInput('delayReason', params.delayReason ?? false);
 
       ref.instance.loginSubmit.subscribe(async (loginResult: LoginResult) => {
         if (params.submit) {

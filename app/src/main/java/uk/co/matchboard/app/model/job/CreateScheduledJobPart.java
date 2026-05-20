@@ -9,6 +9,7 @@ public record CreateScheduledJobPart(int jobId, int jobPartId, int machineId, in
                                      OffsetDateTime plannedStartAt,
                                      OffsetDateTime plannedFinishAt,
                                      LocalDate scheduledDate,
-                                     int position, int productId) {
+                                     int position, int productId,
+                                     Integer operationId) {
 
 }
