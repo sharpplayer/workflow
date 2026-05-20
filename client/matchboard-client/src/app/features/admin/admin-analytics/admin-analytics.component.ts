@@ -14,6 +14,7 @@ type AnalyticsDay = {
   label: string;
   completedJobs: number;
   operationalMinutes: number;
+  expectedOperationalMinutes: number;
 };
 
 @Component({
@@ -38,7 +39,7 @@ type AnalyticsDay = {
 
           <production-bar-chart
             title="Operational minutes"
-            subtitle="Actual finish less start and breaks"
+            subtitle="Actual vs expected"
             unit="minutes"
             [minimumScale]="60"
             [data]="operationalMinutesChart()">
@@ -95,7 +96,8 @@ export class AdminAnalyticsComponent implements OnInit {
   readonly operationalMinutesChart = computed<ProductionChartPoint[]>(() =>
     this.days().map(day => ({
       label: day.label,
-      value: day.operationalMinutes
+      value: day.operationalMinutes,
+      expectedValue: day.expectedOperationalMinutes
     }))
   );
 
@@ -134,6 +136,10 @@ export class AdminAnalyticsComponent implements OnInit {
       completedJobs: new Set(completedRows.map(row => row.jobId)).size,
       operationalMinutes: Math.round(
         completedRows.reduce((total, row) => total + this.getOperationalMinutes(row), 0)
+      ),
+      expectedOperationalMinutes: completedRows.reduce(
+        (total, row) => total + row.plannedMinutes + row.packMinutes,
+        0
       )
     };
   }
@@ -174,7 +180,8 @@ export class AdminAnalyticsComponent implements OnInit {
         key: this.toDateKey(date),
         label: date.toLocaleDateString('en-GB', { weekday: 'short' }),
         completedJobs: 0,
-        operationalMinutes: 0
+        operationalMinutes: 0,
+        expectedOperationalMinutes: 0
       };
     });
   }

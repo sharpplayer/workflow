@@ -4,6 +4,7 @@ import { Component, computed, input } from '@angular/core';
 export interface ProductionChartPoint {
   label: string;
   value: number;
+  expectedValue?: number;
 }
 
 @Component({
@@ -27,15 +28,42 @@ export interface ProductionChartPoint {
         <div class="bars" role="img" [attr.aria-label]="ariaLabel()">
           @for (point of points(); track point.label) {
             <div class="bar-column">
-              <div class="bar-value">{{ formatValue(point.value) }}</div>
-              <div class="bar-track">
-                <div class="bar-fill" [style.height.%]="barHeight(point.value)"></div>
+              <div class="bar-values" [class.has-expected]="hasExpectedValues()">
+                <span>{{ formatValue(point.value) }}</span>
+                @if (hasExpectedValues()) {
+                  <span>{{ formatValue(point.expectedValue ?? 0) }}</span>
+                }
+              </div>
+              <div class="bar-group" [class.has-expected]="hasExpectedValues()">
+                <div class="bar-track">
+                  <div
+                    class="bar-fill actual"
+                    title="Actual"
+                    [style.height.%]="barHeight(point.value)">
+                  </div>
+                </div>
+                @if (hasExpectedValues()) {
+                  <div class="bar-track">
+                    <div
+                      class="bar-fill expected"
+                      title="Expected"
+                      [style.height.%]="barHeight(point.expectedValue ?? 0)">
+                    </div>
+                  </div>
+                }
               </div>
               <div class="bar-label">{{ point.label }}</div>
             </div>
           }
         </div>
       </div>
+
+      @if (hasExpectedValues()) {
+        <div class="chart-legend" aria-hidden="true">
+          <span><i class="legend-swatch actual"></i>Actual</span>
+          <span><i class="legend-swatch expected"></i>Expected</span>
+        </div>
+      }
     </section>
   `,
   styles: [`
@@ -104,7 +132,7 @@ export interface ProductionChartPoint {
       align-items: end;
     }
 
-    .bar-value,
+    .bar-values,
     .bar-label {
       overflow: hidden;
       color: #475569;
@@ -114,9 +142,33 @@ export interface ProductionChartPoint {
       white-space: nowrap;
     }
 
+    .bar-values {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.15rem;
+    }
+
+    .bar-values.has-expected {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .bar-group {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.25rem;
+      width: min(100%, 3.5rem);
+      height: 100%;
+      justify-self: center;
+      align-items: end;
+    }
+
+    .bar-group.has-expected {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
     .bar-track {
       position: relative;
-      width: min(100%, 3.5rem);
+      width: 100%;
       height: 100%;
       justify-self: center;
       border-radius: 6px 6px 0 0;
@@ -132,6 +184,36 @@ export interface ProductionChartPoint {
       min-height: 2px;
       border-radius: 6px 6px 0 0;
       background: linear-gradient(180deg, #14b8a6 0%, #2563eb 100%);
+    }
+
+    .bar-fill.expected {
+      background: linear-gradient(180deg, #f59e0b 0%, #dc2626 100%);
+    }
+
+    .chart-legend {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.75rem;
+      margin-top: 0.75rem;
+      color: #475569;
+      font-size: 0.75rem;
+    }
+
+    .chart-legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .legend-swatch {
+      width: 0.75rem;
+      height: 0.75rem;
+      border-radius: 2px;
+      background: linear-gradient(180deg, #14b8a6 0%, #2563eb 100%);
+    }
+
+    .legend-swatch.expected {
+      background: linear-gradient(180deg, #f59e0b 0%, #dc2626 100%);
     }
 
     @media (max-width: 720px) {
@@ -159,9 +241,16 @@ export class ProductionBarChartComponent {
   readonly data = input<ProductionChartPoint[]>([]);
 
   readonly points = computed(() => this.data());
+  readonly hasExpectedValues = computed(() =>
+    this.points().some(point => point.expectedValue !== undefined)
+  );
 
   readonly chartMax = computed(() => {
-    const largest = Math.max(...this.points().map(point => point.value), 0);
+    const values = this.points().flatMap(point => [
+      point.value,
+      point.expectedValue ?? 0
+    ]);
+    const largest = Math.max(...values, 0);
     return Math.max(this.minimumScale(), Math.ceil(largest));
   });
 
@@ -169,7 +258,14 @@ export class ProductionBarChartComponent {
 
   ariaLabel(): string {
     return this.points()
-      .map(point => `${point.label}: ${this.formatValue(point.value)} ${this.unit()}`.trim())
+      .map(point => {
+        const actualLabel = `${point.label}: actual ${this.formatValue(point.value)} ${this.unit()}`.trim();
+        if (point.expectedValue === undefined) {
+          return actualLabel;
+        }
+
+        return `${actualLabel}, expected ${this.formatValue(point.expectedValue)} ${this.unit()}`.trim();
+      })
       .join(', ');
   }
 
