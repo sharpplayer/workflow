@@ -54,6 +54,30 @@ import { RealtimeEventsService } from '../../../core/services/realtime-events.se
     @if (errorMessage()) {
       <p class="error">{{ errorMessage() }}</p>
     }
+
+    <div class="pager">
+      <a
+        href=""
+        (click)="previousPage($event)"
+        [class.disabled]="!canGoPrevious() || loading()"
+        [attr.aria-disabled]="!canGoPrevious() || loading()"
+      >
+        Previous
+      </a>
+
+      <span class="page-info">
+        Showing {{ delays().length }} delay{{ delays().length === 1 ? '' : 's' }}
+      </span>
+
+      <a
+        href=""
+        (click)="nextPage($event)"
+        [class.disabled]="!canGoNext() || loading()"
+        [attr.aria-disabled]="!canGoNext() || loading()"
+      >
+        Next
+      </a>
+    </div>
   `,
   styleUrl: './admin-schedule-delays.component.css'
 })
@@ -65,7 +89,13 @@ export class AdminScheduleDelaysComponent implements OnInit {
   delays = signal<ScheduleDelayView[]>([]);
   loading = signal(false);
   errorMessage = signal<string | null>(null);
+  canGoPrevious = signal(false);
+  canGoNext = signal(false);
 
+  readonly pageSize = 50;
+
+  private currentToDelayedAt: string | null = null;
+  private previousCursors: Array<string | null> = [];
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
 
   async ngOnInit(): Promise<void> {
@@ -78,7 +108,31 @@ export class AdminScheduleDelaysComponent implements OnInit {
       this.clearReloadTimer();
     });
 
-    await this.loadDelays();
+    await this.loadPage(null);
+  }
+
+  async nextPage(event: Event): Promise<void> {
+    event.preventDefault();
+
+    if (!this.canGoNext() || this.loading() || this.delays().length === 0) {
+      return;
+    }
+
+    const oldestDelay = this.delays()[this.delays().length - 1].delayedAt;
+
+    this.previousCursors.push(this.currentToDelayedAt);
+    await this.loadPage(oldestDelay);
+  }
+
+  async previousPage(event: Event): Promise<void> {
+    event.preventDefault();
+
+    if (!this.canGoPrevious() || this.loading()) {
+      return;
+    }
+
+    const previousToDelayedAt = this.previousCursors.pop() ?? null;
+    await this.loadPage(previousToDelayedAt);
   }
 
   getVarianceSeconds(delay: ScheduleDelayView): number {
@@ -115,7 +169,7 @@ export class AdminScheduleDelaysComponent implements OnInit {
     return `${sign}${remainingSeconds}s`;
   }
 
-  private async loadDelays(): Promise<void> {
+  private async loadPage(toDelayedAt: string | null): Promise<void> {
     if (this.loading()) {
       return;
     }
@@ -124,10 +178,16 @@ export class AdminScheduleDelaysComponent implements OnInit {
     this.errorMessage.set(null);
 
     try {
-      this.delays.set(await this.jobService.getScheduleDelays());
+      const delays = await this.jobService.getScheduleDelays(toDelayedAt, this.pageSize);
+      this.delays.set(delays);
+      this.currentToDelayedAt = toDelayedAt;
+      this.canGoPrevious.set(this.previousCursors.length > 0);
+      this.canGoNext.set(delays.length > 0);
     } catch (error) {
       console.error('Failed to load schedule delays', error);
       this.delays.set([]);
+      this.canGoNext.set(false);
+      this.canGoPrevious.set(this.previousCursors.length > 0);
       this.errorMessage.set('Failed to load schedule delays.');
     } finally {
       this.loading.set(false);
@@ -137,7 +197,7 @@ export class AdminScheduleDelaysComponent implements OnInit {
   private debounceLoad(): void {
     this.clearReloadTimer();
     this.reloadTimer = setTimeout(() => {
-      void this.loadDelays();
+      void this.loadPage(this.currentToDelayedAt);
     }, 500);
   }
 

@@ -1045,9 +1045,19 @@ public class DatabaseServiceImpl implements DatabaseService {
     @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
             backoff = @Backoff(delay = 500, multiplier = 2.0))
     @Override
-    public Result<List<ScheduleDelayView>> getScheduleDelays() {
-        return TryUtils.tryCatch(() ->
-                outerDsl
+    public Result<List<ScheduleDelayView>> getScheduleDelays(OffsetDateTime toDelayedAt,
+            int limit) {
+        return TryUtils.tryCatch(() -> {
+            if (limit <= 0) {
+                return List.of();
+            }
+
+            Condition condition = DSL.trueCondition();
+            if (toDelayedAt != null) {
+                condition = condition.and(JOB_PART_OPERATION_DELAY.DELAYED_AT.lt(toDelayedAt));
+            }
+
+            return outerDsl
                         .select(
                                 JOB_PART_OPERATION_DELAY.DELAYED_AT,
                                 JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID,
@@ -1059,10 +1069,12 @@ public class DatabaseServiceImpl implements DatabaseService {
                         .from(JOB_PART_OPERATION_DELAY)
                         .join(MACHINES)
                         .on(MACHINES.ID.eq(JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID))
+                        .where(condition)
                         .orderBy(
                                 JOB_PART_OPERATION_DELAY.DELAYED_AT.desc(),
                                 JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID.asc()
                         )
+                        .limit(limit)
                         .fetch(record -> new ScheduleDelayView(
                                 record.get(JOB_PART_OPERATION_DELAY.DELAYED_AT),
                                 record.get(JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID),
@@ -1070,8 +1082,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 record.get(JOB_PART_OPERATION_DELAY.REASON),
                                 record.get(JOB_PART_OPERATION_DELAY.OLD_PLANNED_START_AT),
                                 record.get(JOB_PART_OPERATION_DELAY.NEW_PLANNED_START_AT)
-                        ))
-        );
+                        ));
+        });
     }
 
     private static JobView getJobView(JobRecord jobRecord, DSLContext dsl) {

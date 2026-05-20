@@ -539,10 +539,19 @@ export class JobService {
     return schedules.schedules;
   }
 
-  async getScheduleDelays(): Promise<ScheduleDelayView[]> {
+  async getScheduleDelays(toDelayedAt: string | null, limit: number): Promise<ScheduleDelayView[]> {
+    const params: Record<string, string> = {
+      limit: limit.toString(),
+      t: Date.now().toString()
+    };
+
+    if (toDelayedAt) {
+      params['toDelayedAt'] = toDelayedAt;
+    }
+
     const delays = await firstValueFrom(
       this.http.get<ScheduleDelayViews>(`${API_BASE_URL}/api/schedule/delays`, {
-        params: { t: Date.now().toString() },
+        params,
         headers: {
           'Cache-Control': 'no-cache',
           Pragma: 'no-cache'

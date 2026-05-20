@@ -34,7 +34,7 @@ public interface JobService {
 
     Result<ScheduleViews> getSchedules(String fromDate, String toDate, int limit);
 
-    Result<ScheduleDelayViews> getScheduleDelays();
+    Result<ScheduleDelayViews> getScheduleDelays(String toDelayedAt, int limit);
 
     Result<ScheduledJobPartViews> getScheduleForMachine(String date, int machine);
 

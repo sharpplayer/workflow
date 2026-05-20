@@ -1,6 +1,7 @@
 package uk.co.matchboard.app.service;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
@@ -158,5 +159,5 @@ public interface DatabaseService {
 
     Result<List<ScheduleView>> getSchedules(LocalDate from, LocalDate to, int limit);
 
-    Result<List<ScheduleDelayView>> getScheduleDelays();
+    Result<List<ScheduleDelayView>> getScheduleDelays(OffsetDateTime toDelayedAt, int limit);
 }

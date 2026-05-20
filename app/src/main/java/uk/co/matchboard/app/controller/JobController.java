@@ -118,8 +118,11 @@ public class JobController {
     }
 
     @GetMapping("/schedule/delays")
-    public ResponseEntity<?> getScheduleDelays() {
-        return jobService.getScheduleDelays()
+    public ResponseEntity<?> getScheduleDelays(
+            @RequestParam(required = false) String toDelayedAt,
+            @RequestParam(defaultValue = "50") int limit
+    ) {
+        return jobService.getScheduleDelays(toDelayedAt, limit)
                 .fold(ResponseEntity::ok, ExceptionHandler::toResponse);
     }
 

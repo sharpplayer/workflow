@@ -35,6 +35,33 @@ tbody tr:nth-child(odd) {
   text-align: center;
 }
 
+.pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 1rem;
+}
+
+.pager a {
+  color: #4a90e2;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.pager a:hover:not(.disabled) {
+  text-decoration: underline;
+}
+
+.pager a.disabled {
+  pointer-events: none;
+  color: #999;
+  text-decoration: none;
+}
+
+.page-info {
+  color: #555;
+}
+
 .variance-badge {
   display: inline-block;
   min-width: 90px;

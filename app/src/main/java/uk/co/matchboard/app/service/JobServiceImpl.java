@@ -232,8 +232,9 @@ public class JobServiceImpl implements JobService {
     }
 
     @Override
-    public Result<ScheduleDelayViews> getScheduleDelays() {
-        return databaseService.getScheduleDelays()
+    public Result<ScheduleDelayViews> getScheduleDelays(String toDelayedAt, int limit) {
+        return parseOptionalDateTime(toDelayedAt)
+                .flatMap(to -> databaseService.getScheduleDelays(to, limit))
                 .map(ScheduleDelayViews::new);
     }
 
@@ -270,6 +271,10 @@ public class JobServiceImpl implements JobService {
 
     private Result<LocalDate> parseOptionalDate(String date) {
         return date == null ? Result.of(null) : TryUtils.tryCatch(() -> LocalDate.parse(date));
+    }
+
+    private Result<OffsetDateTime> parseOptionalDateTime(String dateTime) {
+        return dateTime == null ? Result.of(null) : TryUtils.tryCatch(() -> OffsetDateTime.parse(dateTime));
     }
 
     private Result<ScheduleParamsForRole> getScheduleParamsFor(
