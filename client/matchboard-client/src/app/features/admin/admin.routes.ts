@@ -12,6 +12,7 @@ import { AdminScheduleListComponent } from './admin-schedule-list/admin-schedule
 import { AdminScheduleDelaysComponent } from './admin-schedule-delays/admin-schedule-delays.component';
 import { AdminScheduleMachineComponent } from './admin-schedule-machine/admin-schedule-machine.component';
 import { AdminConfigComponent } from './admin-config/admin-config.component';
+import { AdminAnalyticsComponent } from './admin-analytics/admin-analytics.component';
 
 export const adminRoutes: Routes = [
   {
@@ -189,6 +190,24 @@ export const adminRoutes: Routes = [
           {
             path: '',
             component: AdminProductsComponent
+          }
+        ]
+      },
+
+      // ANALYTICS
+      {
+        path: 'analytics',
+        data: {
+          title: 'Analytics',
+          breadcrumb: 'Analytics / Production',
+          subnav: [
+            { label: 'Production', link: '/admin/analytics' }
+          ]
+        },
+        children: [
+          {
+            path: '',
+            component: AdminAnalyticsComponent
           }
         ]
       },
