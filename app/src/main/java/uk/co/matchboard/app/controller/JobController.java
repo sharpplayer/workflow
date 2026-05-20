@@ -117,6 +117,12 @@ public class JobController {
                 .fold(ResponseEntity::ok, ExceptionHandler::toResponse);
     }
 
+    @GetMapping("/schedule/delays")
+    public ResponseEntity<?> getScheduleDelays() {
+        return jobService.getScheduleDelays()
+                .fold(ResponseEntity::ok, ExceptionHandler::toResponse);
+    }
+
     @PostMapping("/schedule")
     public ResponseEntity<?> createSchedule(
             @CookieValue(value = DeviceController.DEVICE_COOKIE, required = false) String deviceId,

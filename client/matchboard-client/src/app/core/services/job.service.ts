@@ -355,6 +355,19 @@ export interface ScheduleViews {
   schedules: ScheduleView[];
 }
 
+export interface ScheduleDelayView {
+  delayedAt: string;
+  machineId: number;
+  machine: string;
+  reason: string;
+  oldPlannedStartAt: string | null;
+  newPlannedStartAt: string | null;
+}
+
+export interface ScheduleDelayViews {
+  delays: ScheduleDelayView[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class JobService {
 
@@ -524,6 +537,21 @@ export class JobService {
     );
 
     return schedules.schedules;
+  }
+
+  async getScheduleDelays(): Promise<ScheduleDelayView[]> {
+    const delays = await firstValueFrom(
+      this.http.get<ScheduleDelayViews>(`${API_BASE_URL}/api/schedule/delays`, {
+        params: { t: Date.now().toString() },
+        headers: {
+          'Cache-Control': 'no-cache',
+          Pragma: 'no-cache'
+        },
+        withCredentials: true
+      })
+    );
+
+    return delays.delays;
   }
 
   async submitSchedule(

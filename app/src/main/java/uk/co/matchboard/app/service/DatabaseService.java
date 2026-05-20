@@ -22,6 +22,7 @@ import uk.co.matchboard.app.model.job.JobPartParam;
 import uk.co.matchboard.app.model.job.JobView;
 import uk.co.matchboard.app.model.job.JobWithOnePart;
 import uk.co.matchboard.app.model.job.SchedulableJobPart;
+import uk.co.matchboard.app.model.job.ScheduleDelayView;
 import uk.co.matchboard.app.model.job.ScheduleForRole;
 import uk.co.matchboard.app.model.job.ScheduleView;
 import uk.co.matchboard.app.model.job.ScheduledJobPartView;
@@ -156,4 +157,6 @@ public interface DatabaseService {
             String filename);
 
     Result<List<ScheduleView>> getSchedules(LocalDate from, LocalDate to, int limit);
+
+    Result<List<ScheduleDelayView>> getScheduleDelays();
 }

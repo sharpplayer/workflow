@@ -9,6 +9,7 @@ import { unsavedChangesGuard } from './admin.guards';
 import { AdminJobListComponent } from './admin-job-list/admin-job-list.component';
 import { AdminJobActivityComponent } from './admin-job-activity/admin-job-activity.component';
 import { AdminScheduleListComponent } from './admin-schedule-list/admin-schedule-list.component';
+import { AdminScheduleDelaysComponent } from './admin-schedule-delays/admin-schedule-delays.component';
 import { AdminScheduleMachineComponent } from './admin-schedule-machine/admin-schedule-machine.component';
 import { AdminConfigComponent } from './admin-config/admin-config.component';
 
@@ -89,6 +90,7 @@ export const adminRoutes: Routes = [
           breadcrumb: 'Schedule / List',
           subnav: [
             { label: 'List', link: '/admin/schedule' },
+            { label: 'Delays', link: '/admin/schedule/delays' },
             { label: 'New', link: '/admin/schedule/new' }
           ]
         },
@@ -103,6 +105,14 @@ export const adminRoutes: Routes = [
             data: {
               title: 'New Schedule',
               breadcrumb: 'Schedule / New'
+            }
+          },
+          {
+            path: 'delays',
+            component: AdminScheduleDelaysComponent,
+            data: {
+              title: 'Schedule Delays',
+              breadcrumb: 'Schedule / Delays'
             }
           },
           {

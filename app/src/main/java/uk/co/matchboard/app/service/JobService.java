@@ -12,6 +12,7 @@ import uk.co.matchboard.app.model.job.JobViews;
 import uk.co.matchboard.app.model.job.JobWithOnePart;
 import uk.co.matchboard.app.model.job.PhotoView;
 import uk.co.matchboard.app.model.job.SchedulableJobParts;
+import uk.co.matchboard.app.model.job.ScheduleDelayViews;
 import uk.co.matchboard.app.model.job.ScheduleViews;
 import uk.co.matchboard.app.model.job.ScheduledJobPartViews;
 import uk.co.matchboard.app.model.job.ScheduledJobPhases;
@@ -32,6 +33,8 @@ public interface JobService {
     Result<ScheduledJobPhases> getSchedule(String date, String role);
 
     Result<ScheduleViews> getSchedules(String fromDate, String toDate, int limit);
+
+    Result<ScheduleDelayViews> getScheduleDelays();
 
     Result<ScheduledJobPartViews> getScheduleForMachine(String date, int machine);
 

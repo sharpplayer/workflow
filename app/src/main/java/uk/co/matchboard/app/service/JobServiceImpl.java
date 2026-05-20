@@ -49,6 +49,7 @@ import uk.co.matchboard.app.model.job.JobViews;
 import uk.co.matchboard.app.model.job.JobWithOnePart;
 import uk.co.matchboard.app.model.job.PhotoView;
 import uk.co.matchboard.app.model.job.SchedulableJobParts;
+import uk.co.matchboard.app.model.job.ScheduleDelayViews;
 import uk.co.matchboard.app.model.job.ScheduleSummary;
 import uk.co.matchboard.app.model.job.ScheduleViews;
 import uk.co.matchboard.app.model.job.ScheduledJobPartParam;
@@ -228,6 +229,12 @@ public class JobServiceImpl implements JobService {
         return Result.combine(from, to, (f, t) -> new DateRange(f, t))
                 .flatMap(range -> databaseService.getSchedules(range.from(), range.to(), limit))
                 .map(ScheduleViews::new);
+    }
+
+    @Override
+    public Result<ScheduleDelayViews> getScheduleDelays() {
+        return databaseService.getScheduleDelays()
+                .map(ScheduleDelayViews::new);
     }
 
     @Override

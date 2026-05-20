@@ -95,6 +95,7 @@ import uk.co.matchboard.app.model.job.JobView;
 import uk.co.matchboard.app.model.job.JobWithOnePart;
 import uk.co.matchboard.app.model.job.ParamStatus;
 import uk.co.matchboard.app.model.job.SchedulableJobPart;
+import uk.co.matchboard.app.model.job.ScheduleDelayView;
 import uk.co.matchboard.app.model.job.ScheduleForRole;
 import uk.co.matchboard.app.model.job.ScheduleSummary;
 import uk.co.matchboard.app.model.job.ScheduleView;
@@ -1039,6 +1040,38 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .toList()
                     : completeDates;
         });
+    }
+
+    @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
+            backoff = @Backoff(delay = 500, multiplier = 2.0))
+    @Override
+    public Result<List<ScheduleDelayView>> getScheduleDelays() {
+        return TryUtils.tryCatch(() ->
+                outerDsl
+                        .select(
+                                JOB_PART_OPERATION_DELAY.DELAYED_AT,
+                                JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID,
+                                MACHINES.NAME,
+                                JOB_PART_OPERATION_DELAY.REASON,
+                                JOB_PART_OPERATION_DELAY.OLD_PLANNED_START_AT,
+                                JOB_PART_OPERATION_DELAY.NEW_PLANNED_START_AT
+                        )
+                        .from(JOB_PART_OPERATION_DELAY)
+                        .join(MACHINES)
+                        .on(MACHINES.ID.eq(JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID))
+                        .orderBy(
+                                JOB_PART_OPERATION_DELAY.DELAYED_AT.desc(),
+                                JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID.asc()
+                        )
+                        .fetch(record -> new ScheduleDelayView(
+                                record.get(JOB_PART_OPERATION_DELAY.DELAYED_AT),
+                                record.get(JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID),
+                                record.get(MACHINES.NAME),
+                                record.get(JOB_PART_OPERATION_DELAY.REASON),
+                                record.get(JOB_PART_OPERATION_DELAY.OLD_PLANNED_START_AT),
+                                record.get(JOB_PART_OPERATION_DELAY.NEW_PLANNED_START_AT)
+                        ))
+        );
     }
 
     private static JobView getJobView(JobRecord jobRecord, DSLContext dsl) {
