@@ -87,7 +87,7 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
             <th>Orientation</th>
             <th>Dimensions</th>
             <th>Thickness</th>
-            <th class="wrap-heading">Setup (mins)</th>
+            <th class="wrap-heading">Setup Time</th>
             <th class="wrap-heading">Planned Start</th>
             <th>Break</th>
             <th class="wrap-heading">Planned End</th>
@@ -147,8 +147,8 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
 
                 <td>{{ job.length }} x {{ job.width }}</td>
                 <td>{{ job.thickness }}</td>
-                <td>{{ job.setupMinutes }}</td>
-                <td>{{ formatPlannedStart(job.plannedStart) }}</td>
+                <td>{{ formatSetupTime(job) }}</td>
+                <td>{{ formatPlannedStart(job) }}</td>
                 <td>{{ formatBreak(job) }}</td>
                 <td>{{ formatTime(job.plannedFinish) }}</td>
 
@@ -214,8 +214,8 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                   @if (hasVariance(job)) {
                     <span
                       class="variance-badge"
-                      [class.variance-positive]="getVarianceMinutes(job)! >= 0"
-                      [class.variance-negative]="getVarianceMinutes(job)! < 0"
+                      [class.variance-positive]="isVariancePositive(job)"
+                      [class.variance-negative]="isVarianceNegative(job)"
                     >
                       {{ formatVariance(job) }}
                     </span>
@@ -299,6 +299,8 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   unlockingReschedule = signal(false);
   rescheduleError = signal<string | null>(null);
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
+  private varianceTimer: ReturnType<typeof setInterval> | null = null;
+  private now = signal(moment());
 
   rpiDialogJob = signal<ScheduledJobPartView | null>(null);
   rpiNumber = signal('');
@@ -478,8 +480,10 @@ export class ScheduleListComponent implements OnInit, OnChanges {
     this.destroyRef.onDestroy(() => {
       unsubscribe();
       this.clearReloadTimer();
+      this.clearVarianceTimer();
     });
 
+    this.startVarianceTimer();
     this.syncDateInput();
 
     if (this.hasMachineIdInput()) {
@@ -576,6 +580,22 @@ export class ScheduleListComponent implements OnInit, OnChanges {
     this.reloadTimer = null;
   }
 
+  private startVarianceTimer(): void {
+    this.clearVarianceTimer();
+    this.varianceTimer = setInterval(() => {
+      this.now.set(moment());
+    }, 60_000);
+  }
+
+  private clearVarianceTimer(): void {
+    if (this.varianceTimer == null) {
+      return;
+    }
+
+    clearInterval(this.varianceTimer);
+    this.varianceTimer = null;
+  }
+
   private isRelevantScheduleEvent(event: ScheduleChangedEvent): boolean {
     const machineId = this.machineId() ?? this.selectedMachineId();
 
@@ -660,26 +680,21 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   }
 
   hasVariance(job: ScheduledJobPartView): boolean {
+    if (this.isInSetupVariance(job)) {
+      return true;
+    }
+
     return this.getVarianceMinutes(job) != null;
   }
 
   getVarianceMinutes(job: ScheduledJobPartView): number | null {
-    if (job.status === JobStatus.AWAITING || job.status === JobStatus.READY) {
-      if (!job.plannedStart) return null;
-
-      const plannedStart = moment.parseZone(job.plannedStart);
-      if (!plannedStart.isValid()) return null;
-
-      return plannedStart.diff(moment(), 'minutes');
-    }
-
     if (!job.plannedFinish) return null;
 
     const planned = moment.parseZone(job.plannedFinish);
     if (!planned.isValid()) return null;
 
     if (!job.actualFinish) {
-      return planned.diff(moment(), 'minutes');
+      return planned.diff(this.now(), 'minutes');
     }
 
     const actual = moment.parseZone(job.actualFinish);
@@ -689,6 +704,10 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   }
 
   formatVariance(job: ScheduledJobPartView): string {
+    if (this.isInSetupVariance(job)) {
+      return 'Setup';
+    }
+
     const mins = this.getVarianceMinutes(job);
     if (mins == null) return '';
 
@@ -711,6 +730,39 @@ export class ScheduleListComponent implements OnInit, OnChanges {
       .padStart(2, '0')}`;
   }
 
+  isVariancePositive(job: ScheduledJobPartView): boolean {
+    if (this.isInSetupVariance(job)) {
+      const plannedStart = this.getPlannedProductionStart(job);
+      return plannedStart == null || plannedStart.diff(this.now(), 'minutes') >= 0;
+    }
+
+    const mins = this.getVarianceMinutes(job);
+    return mins != null && mins >= 0;
+  }
+
+  isVarianceNegative(job: ScheduledJobPartView): boolean {
+    if (this.isInSetupVariance(job)) {
+      const plannedStart = this.getPlannedProductionStart(job);
+      return plannedStart != null && plannedStart.diff(this.now(), 'minutes') < 0;
+    }
+
+    const mins = this.getVarianceMinutes(job);
+    return mins != null && mins < 0;
+  }
+
+  private isInSetupVariance(job: ScheduledJobPartView): boolean {
+    return !job.actualStart && (job.setupMinutes ?? 0) > 0;
+  }
+
+  private getPlannedProductionStart(job: ScheduledJobPartView): Moment | null {
+    if (!job.plannedStart) return null;
+
+    const plannedStart = moment.parseZone(job.plannedStart);
+    if (!plannedStart.isValid()) return null;
+
+    return plannedStart.add(job.setupMinutes ?? 0, 'minutes');
+  }
+
   getStatus(status: JobStatus): string {
     return JobStatusLabel[status];
   }
@@ -730,22 +782,32 @@ export class ScheduleListComponent implements OnInit, OnChanges {
     return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
   }
 
-  formatPlannedStart(value: string | null): string {
+  formatSetupTime(job: ScheduledJobPartView): string {
+    return this.formatPlannedTime(job, 0);
+  }
+
+  formatPlannedStart(job: ScheduledJobPartView): string {
+    return this.formatPlannedTime(job, job.setupMinutes ?? 0);
+  }
+
+  private formatPlannedTime(job: ScheduledJobPartView, offsetMinutes: number): string {
+    const value = job.plannedStart;
     if (!value) return '';
 
     const planned = moment.parseZone(value);
     if (!planned.isValid()) return '';
 
+    const displayTime = planned.clone().add(offsetMinutes, 'minutes');
     const selected = this.selectedDate();
     if (!selected) {
-      return planned.format('HH:mm');
+      return displayTime.format('HH:mm');
     }
 
     const selectedStart = selected.clone().startOf('day');
-    const plannedStart = planned.clone().startOf('day');
+    const plannedStart = displayTime.clone().startOf('day');
 
     const dayDiff = plannedStart.diff(selectedStart, 'days');
-    const time = planned.format('HH:mm');
+    const time = displayTime.format('HH:mm');
 
     if (dayDiff < 0) {
       return `${time} (${dayDiff} Day${Math.abs(dayDiff) > 1 ? 's' : ''})`;

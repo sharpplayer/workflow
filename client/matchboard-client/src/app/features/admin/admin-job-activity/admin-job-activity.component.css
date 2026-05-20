@@ -131,10 +131,10 @@ tbody tr:nth-child(odd) {
   background: #ffffff;
 }
 
-.timing-status {
+.timing-status,
+.due-date-status {
   display: inline-flex;
   align-items: center;
-  min-width: 92px;
   justify-content: center;
   padding: 4px 8px;
   border-radius: 6px;
@@ -142,17 +142,20 @@ tbody tr:nth-child(odd) {
   font-size: 12px;
 }
 
-.timing-status--late-finish {
-  background: #b71c1c;
-  color: #ffffff;
+.timing-status {
+  min-width: 92px;
 }
 
-.timing-status--late-start {
+.due-date-status {
+  min-width: 88px;
+}
+
+.timing-status--delayed {
   background: #e65100;
   color: #ffffff;
 }
 
-.timing-status--waiting {
+.timing-status--on-time {
   background: #c6d8c3;
   color: #1b5e20;
 }
@@ -160,6 +163,26 @@ tbody tr:nth-child(odd) {
 .timing-status--active {
   background: #1b5e20;
   color: #ffffff;
+}
+
+.due-date-status--future {
+  background: #c6d8c3;
+  color: #1b5e20;
+}
+
+.due-date-status--today {
+  background: #ffe0b2;
+  color: #e65100;
+}
+
+.due-date-status--overdue {
+  background: #ffcdd2;
+  color: #b71c1c;
+}
+
+.due-date-status--unknown {
+  background: #eceff1;
+  color: #455a64;
 }
 
 .status-row {

@@ -16,6 +16,8 @@ public record JobActivityView(
         OffsetDateTime plannedFinishAt,
         OffsetDateTime actualStartAt,
         OffsetDateTime actualFinishAt,
+        int setupMinutes,
+        OffsetDateTime firstOffAt,
         int status,
         String activePhaseName,
         Integer activePhaseStatus

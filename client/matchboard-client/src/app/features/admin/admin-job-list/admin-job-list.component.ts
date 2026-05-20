@@ -11,21 +11,22 @@ import { JobService, JobStatus, JobStatusLabel, JobView } from '../../../core/se
     <table>
       <thead>
         <tr>
-          <th>Job Number</th>
+          <th>Job Ref</th>
           <th>Parts</th>
           <th>Due</th>
           <th>Customer</th>
           <th>Status</th>
+          <th>Job Number</th>
         </tr>
       </thead>
       <tbody>
         @if (loading()) {
           <tr>
-            <td colspan="5" class="status-row">Loading jobs...</td>
+            <td colspan="6" class="status-row">Loading jobs...</td>
           </tr>
         } @else if (jobs().length === 0) {
           <tr>
-            <td colspan="5" class="status-row">No jobs found.</td>
+            <td colspan="6" class="status-row">No jobs found.</td>
           </tr>
         } @else {
           @for (job of jobs(); track job.id) {
@@ -33,11 +34,12 @@ import { JobService, JobStatus, JobStatusLabel, JobView } from '../../../core/se
               (click)="selectJob(job)"
               [class.selected]="selectedJob()?.id === job.id"
             >
-              <td>{{ job.number }}</td>
+              <td>{{ getJobRef(job.number) }}</td>
               <td>{{ job.parts }}</td>
               <td>{{ job.due | date: 'dd/MM/yyyy' }}</td>
               <td>{{ job.customer }}</td>
               <td>{{ getStatus(job.status) }}</td>
+              <td>{{ job.number }}</td>
             </tr>
           }
         }
@@ -156,5 +158,9 @@ export class AdminJobListComponent implements OnInit {
 
   getStatus(status : JobStatus){
     return JobStatusLabel[status];
+  }
+
+  getJobRef(jobNumber: number): string {
+    return this.jobService.getJobRef(jobNumber);
   }
 }

@@ -55,7 +55,11 @@ import { RealtimeEventsService } from '../../../core/services/realtime-events.se
                   class="activity-row"
                   [class.selected]="isSelectedJob(item)"
                   (click)="openJob(item)">
-              <td>{{ item.dueDate | date: 'dd/MM/yyyy' }}</td>
+              <td>
+                <span class="due-date-status" [ngClass]="getDueDateStatusClass(item.dueDate)">
+                  {{ item.dueDate | date: 'dd/MM/yyyy' }}
+                </span>
+              </td>
               <td>{{ getJobRef(item.jobNumber) }}</td>
               <td>{{ item.partNumber }} of {{ item.jobParts }}</td>
               <td>
@@ -112,7 +116,9 @@ export class AdminJobActivityComponent implements OnInit {
   readonly fullscreen = signal(false);
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
   private fallbackRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  private varianceTimer: ReturnType<typeof setInterval> | null = null;
   private pendingReload = false;
+  private readonly now = signal(Date.now());
 
   async ngOnInit(): Promise<void> {
     const unsubscribe = this.realtimeEvents.subscribeSchedule(event => {
@@ -126,8 +132,10 @@ export class AdminJobActivityComponent implements OnInit {
       unsubscribe();
       this.clearReloadTimer();
       this.clearFallbackRefresh();
+      this.clearVarianceTimer();
     });
 
+    this.startVarianceTimer();
     this.startFallbackRefresh();
     await this.loadActivity();
   }
@@ -224,6 +232,22 @@ export class AdminJobActivityComponent implements OnInit {
     this.fallbackRefreshTimer = null;
   }
 
+  private startVarianceTimer(): void {
+    this.clearVarianceTimer();
+    this.varianceTimer = setInterval(() => {
+      this.now.set(Date.now());
+    }, 60_000);
+  }
+
+  private clearVarianceTimer(): void {
+    if (this.varianceTimer == null) {
+      return;
+    }
+
+    clearInterval(this.varianceTimer);
+    this.varianceTimer = null;
+  }
+
   private async silentLoadActivity(): Promise<void> {
     if (this.loading()) {
       return;
@@ -284,41 +308,81 @@ export class AdminJobActivityComponent implements OnInit {
     return this.jobService.getJobRef(jobNumber);
   }
 
-  getTimingStatusClass(item: JobActivityView): string {
-    return `timing-status--${this.getTimingStatus(item)}`;
-  }
-
   getTimingStatusLabel(item: JobActivityView): string {
     switch (this.getTimingStatus(item)) {
-      case 'late-finish':
-        return 'Late finish';
-      case 'late-start':
-        return 'Late start';
-      case 'waiting':
-        return 'Waiting';
+      case 'setup':
+        return 'Setup';
+      case 'delayed':
+        return 'Delayed';
+      case 'on-time':
+        return 'On time';
       default:
         return 'Active';
     }
   }
 
-  private getTimingStatus(item: JobActivityView): 'late-finish' | 'late-start' | 'waiting' | 'active' {
-    const now = Date.now();
-    const plannedStart = this.toTime(item.plannedStartAt);
+  private getTimingStatus(item: JobActivityView): 'setup' | 'delayed' | 'on-time' | 'active' {
+    const now = this.now();
     const plannedFinish = this.toTime(item.plannedFinishAt);
+    const actualFinish = this.toTime(item.actualFinishAt);
 
-    if (!item.actualFinishAt && plannedFinish !== null && plannedFinish < now) {
-      return 'late-finish';
+    if (!item.actualStartAt && item.setupMinutes > 0) {
+      return 'setup';
     }
 
-    if (!item.actualStartAt && plannedStart !== null && plannedStart < now) {
-      return 'late-start';
+    if (plannedFinish === null) {
+      return 'active';
     }
 
-    if (plannedStart !== null && plannedStart > now) {
-      return 'waiting';
+    if (actualFinish !== null) {
+      return actualFinish <= plannedFinish ? 'on-time' : 'delayed';
     }
 
-    return 'active';
+    return plannedFinish >= now ? 'on-time' : 'delayed';
+  }
+
+  isSetupLate(item: JobActivityView): boolean {
+    if (this.getTimingStatus(item) !== 'setup') {
+      return false;
+    }
+
+    const plannedStart = this.toTime(item.plannedStartAt);
+    if (plannedStart === null) {
+      return false;
+    }
+
+    return plannedStart + (item.setupMinutes * 60_000) < this.now();
+  }
+
+  getTimingStatusClass(item: JobActivityView): string {
+    if (this.getTimingStatus(item) === 'setup') {
+      return this.isSetupLate(item)
+        ? 'timing-status--delayed'
+        : 'timing-status--on-time';
+    }
+
+    return `timing-status--${this.getTimingStatus(item)}`;
+  }
+
+  getDueDateStatusClass(value: string | null): string {
+    const dueDay = this.toStartOfDay(value);
+
+    if (dueDay === null) {
+      return 'due-date-status--unknown';
+    }
+
+    const today = new Date(this.now());
+    today.setHours(0, 0, 0, 0);
+
+    if (dueDay < today.getTime()) {
+      return 'due-date-status--overdue';
+    }
+
+    if (dueDay === today.getTime()) {
+      return 'due-date-status--today';
+    }
+
+    return 'due-date-status--future';
   }
 
   private toTime(value: string | null): number | null {
@@ -329,6 +393,19 @@ export class AdminJobActivityComponent implements OnInit {
     const time = new Date(value).getTime();
 
     return Number.isFinite(time) ? time : null;
+  }
+
+  private toStartOfDay(value: string | null): number | null {
+    const time = this.toTime(value);
+
+    if (time === null) {
+      return null;
+    }
+
+    const date = new Date(time);
+    date.setHours(0, 0, 0, 0);
+
+    return date.getTime();
   }
 
   private async requestBrowserFullscreen(): Promise<void> {

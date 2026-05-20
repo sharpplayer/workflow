@@ -2607,6 +2607,17 @@ public class DatabaseServiceImpl implements DatabaseService {
             );
             Condition completedToday = JOB_PART.COMPLETED_AT.ge(completedFrom)
                     .and(JOB_PART.COMPLETED_AT.lt(completedTo));
+            var firstOperation = JOB_PART_OPERATION.as("first_operation");
+            Field<Integer> firstSetupMinutes = field(
+                    DSL.select(firstOperation.SETUP_MINUTES)
+                            .from(firstOperation)
+                            .where(firstOperation.JOB_PART_ID.eq(JOB_PART.ID))
+                            .orderBy(
+                                    firstOperation.PLANNED_START_AT.asc().nullsLast(),
+                                    firstOperation.ID.asc()
+                            )
+                            .limit(1)
+            );
             Field<String> activePhaseName = field(
                     DSL.select(PHASE.DESCRIPTION)
                             .from(JOB_PART_PHASES)
@@ -2652,6 +2663,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                             max(JOB_PART_OPERATION.PLANNED_FINISH_AT),
                             min(JOB_PART_OPERATION.ACTUAL_START_AT),
                             max(JOB_PART_OPERATION.ACTUAL_FINISH_AT),
+                            firstSetupMinutes,
+                            max(JOB_PART_OPERATION.FIRST_OFF_AT),
                             JOB_PART.STATUS,
                             activePhaseName,
                             activePhaseStatus
@@ -2697,6 +2710,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                             record.get(max(JOB_PART_OPERATION.PLANNED_FINISH_AT)),
                             record.get(min(JOB_PART_OPERATION.ACTUAL_START_AT)),
                             record.get(max(JOB_PART_OPERATION.ACTUAL_FINISH_AT)),
+                            record.get(firstSetupMinutes),
+                            record.get(max(JOB_PART_OPERATION.FIRST_OFF_AT)),
                             record.get(JOB_PART.STATUS),
                             record.get(activePhaseName),
                             record.get(activePhaseStatus)

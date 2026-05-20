@@ -214,6 +214,8 @@ export interface JobActivityView {
   plannedFinishAt: string | null;
   actualStartAt: string | null;
   actualFinishAt: string | null;
+  setupMinutes: number;
+  firstOffAt: string | null;
   status: JobStatus;
   activePhaseName: string | null;
   activePhaseStatus: JobStatus | null;
