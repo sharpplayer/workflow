@@ -102,10 +102,14 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
             }
             <th class="wrap-heading">Actual End</th>
             <th>Variance</th>
-            <th>Status</th>
+            <th class="wrap-heading">Machining Status</th>
 
             @if (showRescheduleColumn()) {
               <th>Reschedule</th>
+            }
+
+            @if (showCompletedDayColumn()) {
+              <th class="wrap-heading">Job Completion</th>
             }
           </tr>
         </thead>
@@ -239,6 +243,10 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                     </button>
                   </td>
                 }
+
+                @if (showCompletedDayColumn()) {
+                  <td>{{ formatUkDate(job.completedAt) }}</td>
+                }
               </tr>
             }
           }
@@ -343,11 +351,16 @@ export class ScheduleListComponent implements OnInit, OnChanges {
     return this.showActionColumns();
   }
 
+  showCompletedDayColumn(): boolean {
+    return this.compareDueDateToCompletion();
+  }
+
   getColumnCount(): number {
     return 17
       + (this.showFirstOffColumn() ? 1 : 0)
       + (this.showRpiColumn() ? 1 : 0)
-      + (this.showRescheduleColumn() ? 1 : 0);
+      + (this.showRescheduleColumn() ? 1 : 0)
+      + (this.showCompletedDayColumn() ? 1 : 0);
   }
 
   onRpiChange(value: string): void {
@@ -696,10 +709,10 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   }
 
   private getCompletionDueClass(job: ScheduledJobPartView): string {
-    const dueDate = moment.parseZone(job.dueDate);
+    const dueDate = moment.parseZone(job.dueDate).startOf('day');
     if (!dueDate.isValid()) return '';
 
-    const completionDate = job.completedAt ? moment.parseZone(job.completedAt) : moment();
+    const completionDate = (job.completedAt ? moment.parseZone(job.completedAt) : moment()).startOf('day');
     if (!completionDate.isValid()) return '';
 
     if (completionDate.isAfter(dueDate)) return 'due-past';
