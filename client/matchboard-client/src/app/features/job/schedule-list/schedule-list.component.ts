@@ -78,29 +78,29 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
       <table>
         <thead>
           <tr>
-            <th>Due Date</th>
-            <th>Job Ref</th>
+            <th class="date-column">Due Date</th>
+            <th>Ref</th>
             <th>Part</th>
             <th>Product</th>
             <th>Qty</th>
             <th>Material</th>
-            <th>Orientation</th>
+            <th>P/L</th>
             <th>Dimensions</th>
-            <th>Thickness</th>
-            <th class="wrap-heading">Setup Time</th>
-            <th class="wrap-heading">Planned Start</th>
-            <th>Break</th>
-            <th class="wrap-heading">Planned End</th>
-            <th class="wrap-heading">Actual Start</th>
+            <th>Th.</th>
+            <th class="wrap-heading time-column">Setup Time</th>
+            <th class="wrap-heading time-column">Target Start</th>
+            <th class="time-column">Break</th>
+            <th class="wrap-heading time-column">Target End</th>
+            <th class="wrap-heading time-column">Actual Start</th>
 
             @if (showFirstOffColumn()) {
-              <th class="wrap-heading">First Off</th>
+              <th class="wrap-heading time-column">First Off</th>
             }
 
             @if (showRpiColumn()) {
               <th>New RPI</th>
             }
-            <th class="wrap-heading">Actual End</th>
+            <th class="wrap-heading time-column">Actual End</th>
             <th>Variance</th>
             <th class="wrap-heading">Machining Status</th>
 
@@ -109,7 +109,7 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
             }
 
             @if (showCompletedDayColumn()) {
-              <th class="wrap-heading">Job Completion</th>
+              <th class="wrap-heading date-column">Job Done</th>
             }
           </tr>
         </thead>
@@ -130,9 +130,9 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
           } @else {
             @for (job of jobs(); track job.operationId) {
               <tr>
-                <td>
+                <td class="date-cell">
                   <span class="due-date-badge" [ngClass]="getDueClass(job)">
-                    {{ formatUkDate(job.dueDate) }}
+                    {{ formatScheduleDate(job.dueDate) }}
                   </span>
                 </td>
 
@@ -148,20 +148,22 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                     [class.orientation-portrait]="isPortrait(job)"
                     [class.orientation-landscape]="!isPortrait(job)"
                   >
-                    {{ isPortrait(job) ? 'PORTRAIT' : 'LANDSCAPE' }}
+                    {{ isPortrait(job) ? 'P' : 'L' }}
                   </span>
                 </td>
 
                 <td>{{ job.length }} x {{ job.width }}</td>
                 <td>{{ job.thickness }}</td>
-                <td>{{ formatSetupTime(job) }}</td>
-                <td>{{ formatPlannedStart(job) }}</td>
-                <td>{{ formatBreak(job) }}</td>
-                <td>{{ formatTime(job.plannedFinish) }}</td>
+                <td class="time-cell">{{ formatSetupTime(job) }}</td>
+                <td class="time-cell">{{ formatPlannedStart(job) }}</td>
+                <td class="time-cell">{{ formatBreak(job) }}</td>
+                <td class="time-cell">{{ formatTime(job.plannedFinish) }}</td>
 
-                <td>
+                <td class="time-cell">
                   @if (job.actualStart) {
                     {{ formatTime(job.actualStart) }}
+                  } @else if (showUnsignedSignoffsAsDash()) {
+                    -
                   } @else {
                   <job-phase-param
                     [param]="buildSignoffParam(job.actualStartParamId)"
@@ -174,11 +176,14 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                 </td>
 
                 @if (showFirstOffColumn()) {
-                    <td>
+                    <td class="time-cell">
                      @if (job.firstOffAt) {
                       {{ formatTime(job.firstOffAt) }}
                     } @else {
-                      @if (job.firstOffParamId != null) {
+                    @if (job.firstOffParamId != null) {
+                        @if (showUnsignedSignoffsAsDash()) {
+                          -
+                        } @else {
                           <job-phase-param
                             [param]="buildSignoffParam(job.firstOffParamId)"
                             [currentValue]="''"
@@ -186,6 +191,7 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                             [valueState]="getScheduleSignoffValueState(job.status, JobStatus.STARTED)"
                             (signoffRequested)="onSignOff(job, false, $event)"
                           />
+                        }
                         }
                     }
                     </td>
@@ -204,9 +210,11 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                   </td>
                 }
 
-                <td>
+                <td class="time-cell">
                   @if (job.actualFinish) {
                     {{ formatTime(job.actualFinish) }}
+                  } @else if (showUnsignedSignoffsAsDash()) {
+                    -
                   } @else {
                     <job-phase-param
                       [param]="buildSignoffParam(job.actualFinishParamId)"
@@ -245,7 +253,7 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                 }
 
                 @if (showCompletedDayColumn()) {
-                  <td>{{ formatUkDate(job.completedAt) }}</td>
+                  <td class="date-cell">{{ formatCompletedDate(job.completedAt) }}</td>
                 }
               </tr>
             }
@@ -295,6 +303,7 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   machineName = input<string | null>(null);
   showActionColumns = input(true);
   compareDueDateToCompletion = input(false);
+  showUnsignedSignoffsAsDash = input(false);
 
   private deviceService = inject(DeviceService);
   private jobService = inject(JobService);
@@ -684,6 +693,19 @@ export class ScheduleListComponent implements OnInit, OnChanges {
     if (!value) return '';
     const parsed = moment.parseZone(value);
     return parsed.isValid() ? parsed.format('DD/MM/YYYY') : value;
+  }
+
+  formatScheduleDate(value: string | null): string {
+    if (!value) return '';
+    const parsed = moment.parseZone(value);
+    return parsed.isValid() ? parsed.format('DD/MM') : value;
+  }
+
+  formatCompletedDate(value: string | null): string {
+    if (!value) return '-';
+
+    const parsed = moment.parseZone(value);
+    return parsed.isValid() ? parsed.format('DD/MM') : value;
   }
 
   formatTime(value: string | null): string {

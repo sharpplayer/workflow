@@ -38,6 +38,15 @@ td {
   text-align: center;
 }
 
+th.time-column,
+td.time-cell,
+th.date-column,
+td.date-cell {
+  width: 1%;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
 thead th {
   font-size: 1rem;
   text-align: center;
@@ -76,11 +85,19 @@ tbody tr.selected {
 .orientation-badge,
 .variance-badge {
   display: inline-block;
-  min-width: 90px;
   padding: 4px 8px;
   font-weight: 600;
   text-align: center;
   border-radius: 4px;
+}
+
+.orientation-badge {
+  min-width: 1.75rem;
+  padding-inline: 0;
+}
+
+.variance-badge {
+  min-width: 90px;
 }
 
 .orientation-portrait,
@@ -101,7 +118,7 @@ tbody tr.selected {
 
 .due-date-badge {
   display: inline-block;
-  min-width: 100px;
+  min-width: 3.25rem;
   padding: 4px 8px;
   text-align: center;
   font-weight: 600;

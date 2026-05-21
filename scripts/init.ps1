@@ -142,7 +142,8 @@ function Ensure-HttpsProxy {
     param(
         [string]$ContainerName,
         [string]$ConfigPath,
-        [string]$CertsPath
+        [string]$CertsPath,
+        [bool]$Restart
     )
 
     if (!(Test-Path $ConfigPath)) {
@@ -157,7 +158,13 @@ function Ensure-HttpsProxy {
     $runningContainer = docker ps --format "{{.Names}}" | Select-String "^$ContainerName$"
 
     if ($runningContainer) {
-        Log "HTTPS proxy already running..."
+        if ($Restart) {
+            Log "Restarting HTTPS proxy to load renewed certificate..."
+            docker restart $ContainerName | Out-Null
+        }
+        else {
+            Log "HTTPS proxy already running..."
+        }
     }
     elseif ($existingContainer) {
         Log "HTTPS proxy container exists but is stopped. Starting it..."
@@ -212,7 +219,7 @@ if (-not $WebIp) {
 }
 
 Ensure-WebCertificate -CertsPath $WebCertsPath -HostName $WebHost -IpAddress $WebIp -Days $CertDays -Renew $RenewWebCert.IsPresent
-Ensure-HttpsProxy -ContainerName $httpsProxyContainerName -ConfigPath $HttpsProxyConfigPath -CertsPath $WebCertsPath
+Ensure-HttpsProxy -ContainerName $httpsProxyContainerName -ConfigPath $HttpsProxyConfigPath -CertsPath $WebCertsPath -Restart $RenewWebCert.IsPresent
 
 # ------------------------------------------------------------
 # Step 2. Generate certificate
