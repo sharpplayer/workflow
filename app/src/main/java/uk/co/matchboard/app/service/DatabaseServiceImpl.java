@@ -2105,7 +2105,9 @@ public class DatabaseServiceImpl implements DatabaseService {
                                     phaseNo, phase.specialInstructions(), status, "()", 0));
                             partParams.addAll(
                                     addParams(innerDsl, phase.phaseId(), partPhaseId, phaseNo,
-                                            params,
+                                            expandProductPackParams(innerDsl, phase.phaseId(),
+                                                    phaseNo, part.quantity(), product.packSize(),
+                                                    params),
                                             now).values());
                             phaseNo++;
                         }
@@ -2246,7 +2248,9 @@ public class DatabaseServiceImpl implements DatabaseService {
                                     phaseNo, phase.specialInstructions(), status, "()", 0));
                             partParams.addAll(
                                     addParams(innerDsl, phase.phaseId(), partPhaseId, phaseNo,
-                                            params,
+                                            expandProductPackParams(innerDsl, phase.phaseId(),
+                                                    phaseNo, part.quantity(), product.packSize(),
+                                                    params),
                                             now).values());
                             phaseNo++;
                         }
@@ -2387,7 +2391,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                     throw new DataException(
                             "Failed to insert Job Part Param, no ID returned");
                 }
-                partParams.put(param.tempKey(),
+                UUID tempKey = param.tempKey() == null ? UUID.randomUUID() : param.tempKey();
+                partParams.put(tempKey,
                         new JobPartParam(paramId,
                                 param.paramId(),
                                 param.phaseNumber(), input,
@@ -2399,6 +2404,71 @@ public class DatabaseServiceImpl implements DatabaseService {
         }
 
         return partParams;
+    }
+
+    private List<CreateJobPartParam> expandProductPackParams(DSLContext innerDsl, int phaseId,
+            int phaseNo, int quantity, int packSize, List<CreateJobPartParam> params) {
+        Integer usage = innerDsl
+                .select(PHASE.USAGE)
+                .from(PHASE)
+                .where(PHASE.ID.eq(phaseId))
+                .fetchOne(PHASE.USAGE);
+
+        if (usage == null || (usage & ProductServiceImpl.USAGE_PER_PRODUCT_PACK) == 0) {
+            return params;
+        }
+
+        int effectivePackSize = Math.max(1, packSize);
+        int packCount = Math.max(1, Math.ceilDiv(quantity, effectivePackSize));
+        Set<Integer> packedParamIds = params.stream()
+                .filter(param -> param.phaseNumber() == phaseNo)
+                .filter(param -> param.pack() != null && !param.pack().isBlank())
+                .map(CreateJobPartParam::paramId)
+                .collect(Collectors.toSet());
+
+        List<CreateJobPartParam> expanded = new ArrayList<>();
+        Set<Integer> expandedParamIds = new HashSet<>();
+        Set<String> includedPackedParams = new HashSet<>();
+        for (CreateJobPartParam param : params) {
+            if (param.phaseNumber() != phaseNo) {
+                expanded.add(param);
+                continue;
+            }
+
+            if (param.pack() != null && !param.pack().isBlank()) {
+                String key = param.paramId() + "|"
+                        + Objects.toString(param.machineId(), "") + "|"
+                        + param.pack().trim();
+                if (!includedPackedParams.add(key)) {
+                    continue;
+                }
+
+                expanded.add(param);
+                continue;
+            }
+
+            if (packedParamIds.contains(param.paramId())
+                    || !expandedParamIds.add(param.paramId())) {
+                continue;
+            }
+
+            for (int pack = 1; pack <= packCount; pack++) {
+                expanded.add(new CreateJobPartParam(
+                        param.paramId(),
+                        param.phaseNumber(),
+                        param.config(),
+                        param.value(),
+                        param.jobPartPhaseId(),
+                        UUID.randomUUID(),
+                        param.machineId(),
+                        param.name(),
+                        String.valueOf(pack),
+                        param.input(),
+                        param.order()));
+            }
+        }
+
+        return expanded;
     }
 
     private static CreateJobPartParam getCreateJobPartParam(Record phaseParamRecord,

@@ -586,6 +586,15 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
                 })),
                 params: jobPart.params
                     .filter(p => p.phaseParamId > 0)
+                    .filter((param, index, params) => {
+                        const usesProductPack = (param.phaseUsage & 16) !== 0;
+                        if (!usesProductPack) return true;
+
+                        return params.findIndex(p =>
+                            p.phaseParamId === param.phaseParamId &&
+                            p.phaseNumber === param.phaseNumber
+                        ) === index;
+                    })
                     .flatMap((param): CreateJobPartParam[] => {
                         const usesProductPack = (param.phaseUsage & 16) !== 0;
 
@@ -598,7 +607,9 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
                             }];
                         }
 
-                        const packCount = Math.floor(Number(jobPart.params.find(i => i.phaseParamId == PHASE_PARAM_ID_QUANTITY)!.value) / jobPart.product.packSize) + 1;
+                        const quantity = Number(jobPart.params.find(i => i.phaseParamId == PHASE_PARAM_ID_QUANTITY)!.value);
+                        const packSize = Math.max(1, jobPart.product.packSize);
+                        const packCount = Math.max(1, Math.ceil(quantity / packSize));
 
                         return Array.from({ length: packCount }, (_, i): CreateJobPartParam => ({
                             paramId: param.phaseParamId,

@@ -34,7 +34,6 @@ export interface LoggedOnOperator {
       @if (isAlreadySigned()) {
         <div class="param-signoff signed" [ngClass]="valueStateClass()">
           <div class="signed-label signoff-operator-button signed">
-            SIGNED<br />
             {{ signedBy() }}
           </div>
         </div>
@@ -52,7 +51,7 @@ export interface LoggedOnOperator {
                   class="signoff-operator-button"
                   [disabled]="isReadOnly()"
                   (click)="requestSignoff(operator.username, operator.role)">
-                  SIGN<br />{{ operator.label }}
+                  {{ operator.label }}
                 </button>
               }
             </div>
@@ -63,7 +62,7 @@ export interface LoggedOnOperator {
                 class="signoff-operator-button"
                 [disabled]="isReadOnly()"
                 (click)="requestSignoff(undefined, role)">
-                SIGN<br />Any {{ role }}
+                Any {{ role }}
               </button>
             </div>
           } @else {

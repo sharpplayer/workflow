@@ -21,7 +21,7 @@
 
 .job-content {
   position: fixed;
-  top: 23.5rem;
+  top: 21.75rem;
   right: 0;
   bottom: 0;
   left: 0;
@@ -36,7 +36,7 @@
 
 .job-summary-grid {
   display: grid;
-  grid-template-columns: 20rem 1fr;
+  grid-template-columns: 24rem 1fr;
 }
 
 .summary-main {
@@ -49,11 +49,28 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.summary-dimensions-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .field {
   display: flex;
   flex-direction: column;
   min-width: 0;
   text-align: center;
+}
+
+.job-ref-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.job-ref-field {
+  grid-row: 1 / -1;
+}
+
+.orientation-field {
+  grid-column: 2;
 }
 
 .caption {
@@ -94,22 +111,33 @@
   text-align: center;
 }
 
+.orientation-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: clamp(4rem, 7vw, 5.75rem);
+  min-height: 100%;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid #fff;
+  color: #fff;
+  font-size: clamp(3rem, 8vw, 6rem);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dimensions-value {
+  display: block;
+  min-height: 0;
+  font-size: 1.5rem;
+}
+
 /* =========================
    PRODUCT DETAILS
    ========================= */
 
 .product-details {
   padding-top: 1rem;
-}
-
-.details-top-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-bottom: 1rem;
-}
-
-.details-top-row .value {
-  font-size: 1.5rem;
 }
 
 .details-grid {
@@ -164,6 +192,7 @@ button:disabled {
   padding: 0.25rem 0.25rem 0 0.25rem;
   overflow-x: hidden;
   overflow-y: auto;
+  background: #fff;
 }
 
 .phase-block {
@@ -197,7 +226,7 @@ button:disabled {
 
 .phase-title-row th {
   position: sticky;
-  top: 0;
+  top: 0.35rem;
   z-index: 30;
   padding: 0.5rem 0.75rem;
   border: 1px solid #fff;
@@ -211,7 +240,7 @@ button:disabled {
 
 .special-instruction-row th {
   position: sticky;
-  top: 2.4rem;
+  top: 2.75rem;
   z-index: 29;
   padding: 0.5rem 0.75rem;
   border: 1px solid #fff;
@@ -381,14 +410,12 @@ button:disabled {
    ORIENTATION STATES
    ========================= */
 
-.value.landscape {
+.orientation-box.landscape {
   background: orange;
-  color: #fff;
 }
 
-.value.portrait {
+.orientation-box.portrait {
   background: green;
-  color: #fff;
 }
 
 /* =========================

@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, model, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
@@ -26,11 +26,12 @@ import { ResetResult } from '../../../core/services/auth.service';
         <label>{{ credentialLabel() }}</label>
         <input
           type="password"
-          [(ngModel)]="credential"
+          [ngModel]="credential()"
+          (ngModelChange)="onCredentialChange($event)"
           [placeholder]="credentialLabel()"
           [maxlength]="isPin() ? 4 : 30"
           [pattern]="isPin() ? '[0-9]*' : ''"
-          (input)="isPin() && sanitisePin($event)"
+          [attr.inputmode]="isPin() ? 'numeric' : null"
           autocomplete="one-time-code"
         />
         <span class="hint">{{ isPin() ? '4-digit PIN' : 'Password' }}</span>
@@ -53,25 +54,25 @@ import { ResetResult } from '../../../core/services/auth.service';
   styleUrl: './reset.component.css'
 })
 export class LoginResetComponent {
-  private readonly route = inject(ActivatedRoute);
+  private readonly route = inject(ActivatedRoute, { optional: true });
 
   readonly username = input('');
-  readonly mode = input<'password' | 'pin'>('password');
+  readonly mode = input<'password' | 'pin' | null>(null);
 
   readonly passwordReset = output<ResetResult>();
 
-  readonly credential = model('');
+  readonly credential = signal('');
   readonly errorMsg = signal('');
 
   private readonly routeUsername = signal<string | null>(null);
   private readonly routeMode = signal<'password' | 'pin' | null>(null);
 
   readonly effectiveUsername = computed(() =>
-    this.routeUsername() ?? this.username()
+    this.normalizeUsername(this.username() || this.routeUsername() || '')
   );
 
   readonly effectiveMode = computed<'password' | 'pin'>(() =>
-    this.routeMode() ?? this.mode()
+    this.mode() ?? this.routeMode() ?? 'password'
   );
 
   readonly isPin = computed(() => this.effectiveMode() === 'pin');
@@ -91,7 +92,7 @@ export class LoginResetComponent {
   });
 
   constructor() {
-    this.route.queryParamMap
+    this.route?.queryParamMap
       .pipe(takeUntilDestroyed())
       .subscribe(params => {
         this.routeUsername.set(params.get('username'));
@@ -101,11 +102,19 @@ export class LoginResetComponent {
       });
   }
 
-  sanitisePin(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const value = input.value.replace(/\D/g, '').slice(0, 4);
-    input.value = value;
-    this.credential.set(value);
+  onCredentialChange(value: string): void {
+    this.errorMsg.set('');
+
+    if (!this.isPin()) {
+      this.credential.set(value);
+      return;
+    }
+
+    this.credential.set(value.replace(/\D/g, '').slice(0, 4));
+  }
+
+  private normalizeUsername(value: string): string {
+    return value.trim().toUpperCase();
   }
 
   submit(): void {

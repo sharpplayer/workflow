@@ -223,10 +223,7 @@ export class AuthService {
       });
 
       ref.setInput('username', userNameValue);
-
-      if (mode === 'pin') {
-        ref.setInput('mode', 'pin');
-      }
+      ref.setInput('mode', mode);
 
       ref.instance.passwordReset.subscribe(async (resetResult: ResetResult) => {
         try {

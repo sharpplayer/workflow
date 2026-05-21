@@ -372,8 +372,10 @@ export class AdminPhasesListComponent {
   }
 
   shrink(config: string, value: string): string {
-    if (config.startsWith('SIGN')) {
-      return config;
+    const signoffRole = this.signoffRole(config);
+
+    if (signoffRole) {
+      return signoffRole;
     }
 
     if (value.startsWith('(Input')) {
@@ -381,5 +383,10 @@ export class AdminPhasesListComponent {
     }
 
     return value;
+  }
+
+  private signoffRole(config: string): string | null {
+    const match = config.match(/^(SIGN|AWAIT)\((.+)\)$/);
+    return match ? match[2].trim() : null;
   }
 }

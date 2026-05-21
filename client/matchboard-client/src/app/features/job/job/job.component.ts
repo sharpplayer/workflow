@@ -59,10 +59,24 @@ type PhasePackGroup = {
         <div class="job-top-panel">
           <div class="job-summary-grid">
             <div class="job-ref-block">
-              <div class="field">
+              <div class="field job-ref-field">
                 <div class="caption">Job Ref</div>
                 <div class="job-ref-value">
                   {{ jobRef }}
+                </div>
+              </div>
+
+              <div class="field orientation-field">
+                <div class="caption">P/L</div>
+                <div
+                  class="orientation-box"
+                  [ngClass]="{
+                    'landscape': currentJob.product.width > currentJob.product.length,
+                    'portrait': currentJob.product.width <= currentJob.product.length
+                  }"
+                  [attr.title]="currentJob.product.width > currentJob.product.length ? 'Landscape' : 'Portrait'"
+                  [attr.aria-label]="currentJob.product.width > currentJob.product.length ? 'Landscape' : 'Portrait'">
+                  {{ currentJob.product.width > currentJob.product.length ? 'L' : 'P' }}
                 </div>
               </div>
             </div>
@@ -101,31 +115,19 @@ type PhasePackGroup = {
                   <div class="value">{{ currentJob.carrier?.code ?? '-' }}</div>
                 </div>
               </div>
+
+              <div class="summary-row summary-dimensions-row">
+                <div class="field">
+                  <div class="caption">Dimensions</div>
+                  <div class="value dimensions-value">
+                    {{ currentJob.product.width }} x {{ currentJob.product.length }} x {{ currentJob.product.thickness }}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
           <div class="product-details">
-            <div class="details-top-row">
-              <div class="field">
-                <div class="caption">Format</div>
-                <div
-                  class="value"
-                  [ngClass]="{
-                    'landscape': currentJob.product.width > currentJob.product.length,
-                    'portrait': currentJob.product.width <= currentJob.product.length
-                  }">
-                  {{ currentJob.product.width > currentJob.product.length ? 'LANDSCAPE' : 'PORTRAIT' }}
-                </div>
-              </div>
-
-              <div class="field">
-                <div class="caption">Dimensions</div>
-                <div class="value">
-                  {{ currentJob.product.width }} x {{ currentJob.product.length }} x {{ currentJob.product.thickness }}
-                </div>
-              </div>
-            </div>
-
             <div class="details-grid">
               <div class="field">
                 <div class="caption">Product Code</div>
@@ -745,7 +747,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
       return;
     }
 
-    const stickyOffset = 80;
+    const stickyOffset = 0;
     const top = block.offsetTop - stickyOffset;
 
     container.scrollTo({
