@@ -15,6 +15,7 @@ type ConfigTab = 'list' | 'machine' | 'about';
 type ConfigMode = 'list' | 'new' | 'edit';
 type ConfigType = 'int' | 'string' | 'string[]' | 'colour[]';
 type MachineFormField = keyof Omit<MachineInput, 'id'>;
+type MachineNumericField = Exclude<MachineFormField, 'name'>;
 
 interface ConfigForm {
   name: string;
@@ -27,7 +28,7 @@ interface ConfigForm {
   standalone: true,
   imports: [CommonModule, DatePipe, FormsModule],
   template: `
-    <section class="config-panel">
+    <section class="config-panel" [class.machine-panel]="activeTab() === 'machine'">
       @if (activeTab() === 'list') {
         @if (configMode() === 'list') {
           @if (configError()) {
@@ -130,75 +131,71 @@ interface ConfigForm {
         } @else if (loadingConfig()) {
           <p class="status">Loading machines...</p>
         } @else {
-          <table>
+          <table class="machine-table">
             <thead>
               <tr>
-                <th>ID</th>
                 <th>Name</th>
-                <th>Thickness</th>
-                <th>Edge</th>
-                <th>Pitch</th>
-                <th>Profile</th>
-                <th>Major Profile</th>
+                <th>Thickness Change</th>
+                <th>Edge Change</th>
+                <th>Pitch Change</th>
+                <th>Profile Change</th>
+                <th>Major Profile Change</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               @for (machine of machines(); track machine.id) {
                 <tr>
-                  <td>{{ machine.id }}</td>
                   @if (editingMachineId() === machine.id) {
+                    <td>{{ machine.name }}</td>
                     <td>
                       <input
-                        class="table-input"
+                        class="table-input number-input"
                         type="text"
-                        [ngModel]="machineForm().name"
-                        (ngModelChange)="updateMachineForm('name', $event)"
-                      />
-                    </td>
-                    <td>
-                      <input
-                        class="table-input number-input"
-                        type="number"
-                        min="0"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
                         [ngModel]="machineForm().thicknessSetup"
-                        (ngModelChange)="updateMachineForm('thicknessSetup', $event)"
+                        (ngModelChange)="updateMachineIntegerForm('thicknessSetup', $event)"
                       />
                     </td>
                     <td>
                       <input
                         class="table-input number-input"
-                        type="number"
-                        min="0"
+                        type="text"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
                         [ngModel]="machineForm().edgeSetup"
-                        (ngModelChange)="updateMachineForm('edgeSetup', $event)"
+                        (ngModelChange)="updateMachineIntegerForm('edgeSetup', $event)"
                       />
                     </td>
                     <td>
                       <input
                         class="table-input number-input"
-                        type="number"
-                        min="0"
+                        type="text"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
                         [ngModel]="machineForm().pitchSetup"
-                        (ngModelChange)="updateMachineForm('pitchSetup', $event)"
+                        (ngModelChange)="updateMachineIntegerForm('pitchSetup', $event)"
                       />
                     </td>
                     <td>
                       <input
                         class="table-input number-input"
-                        type="number"
-                        min="0"
+                        type="text"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
                         [ngModel]="machineForm().profileSetup"
-                        (ngModelChange)="updateMachineForm('profileSetup', $event)"
+                        (ngModelChange)="updateMachineIntegerForm('profileSetup', $event)"
                       />
                     </td>
                     <td>
                       <input
                         class="table-input number-input"
-                        type="number"
-                        min="0"
+                        type="text"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
                         [ngModel]="machineForm().majorProfileSetup"
-                        (ngModelChange)="updateMachineForm('majorProfileSetup', $event)"
+                        (ngModelChange)="updateMachineIntegerForm('majorProfileSetup', $event)"
                       />
                     </td>
                     <td>
@@ -224,6 +221,7 @@ interface ConfigForm {
               }
             </tbody>
           </table>
+          <p class="table-note">All values are in seconds.</p>
           @if (machineFormError()) {
             <div class="form-error machine-error" role="alert">{{ machineFormError() }}</div>
           }
@@ -272,6 +270,11 @@ interface ConfigForm {
   styles: `
     .config-panel {
       max-width: 1100px;
+    }
+
+    .machine-panel {
+      width: 100%;
+      max-width: none;
     }
 
     h2 {
@@ -332,6 +335,10 @@ interface ConfigForm {
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
     }
 
+    .machine-table {
+      table-layout: fixed;
+    }
+
     thead {
       background-color: #4a90e2;
       color: white;
@@ -386,13 +393,23 @@ interface ConfigForm {
       font: inherit;
     }
 
+    .table-input {
+      padding: 0.25rem 0.4rem;
+    }
+
     .number-input {
-      min-width: 5.5rem;
+      min-width: 0;
     }
 
     .table-actions {
       display: flex;
       gap: 0.4rem;
+    }
+
+    .table-note {
+      margin: 0.5rem 0 0;
+      color: #555;
+      font-size: 0.9rem;
     }
 
     .config-form textarea {
@@ -589,6 +606,15 @@ export class AdminConfigComponent implements OnInit {
     this.machineForm.update(form => ({
       ...form,
       [field]: field === 'name' ? String(value) : Number(value)
+    }));
+  }
+
+  updateMachineIntegerForm(field: MachineNumericField, value: string | number): void {
+    this.machineFormError.set(null);
+    const digits = String(value).replace(/\D/g, '');
+    this.machineForm.update(form => ({
+      ...form,
+      [field]: digits === '' ? 0 : Number(digits)
     }));
   }
 
