@@ -34,6 +34,7 @@ public record ScheduledJobPartView(
         int actualFinishParamId,
         int jobId,
         int jobPartId,
+        int productId,
         int machineId,
         int stepNumber,
         OffsetDateTime firstOffAt,

@@ -192,7 +192,7 @@ export class AdminSchedulePageComponent implements OnInit {
       timeOnMachineSeconds: job.plannedMinutes * 60,
       timeForPacksSeconds: job.packMinutes * 60,
       steps,
-      productId: 0,
+      productId: job.productId,
       locked: true,
       started: !!job.actualStart,
       plannedStart: job.plannedStart,

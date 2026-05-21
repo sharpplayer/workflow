@@ -50,7 +50,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.jooq.Condition;
@@ -129,14 +128,6 @@ import uk.co.matchboard.generated.tables.records.UsersRecord;
 public class DatabaseServiceImpl implements DatabaseService {
 
     private static final int GENERATED_PARAM_ID = -1;
-    private static final Field<Boolean> FIRST_OFF_JOB_QC =
-            field(name("first_off_job_qc"), Boolean.class);
-    private static final Field<Boolean> OLD_FIRST_OFF_JOB_QC =
-            field(name("old_first_off_job_qc"), Boolean.class);
-    private static final Field<String> MACHINE_GROUP =
-            field(name("group"), String.class);
-    private static final Field<Integer> PRODUCT_MACHINE_OPTION =
-            field(name("machine_option"), Integer.class);
     private static LinkedHashMap<Integer, Machine> MACHINES_BY_ID;
 
     private static LinkedHashMap<Integer, Customer> CUSTOMERS_MAP;
@@ -250,16 +241,16 @@ public class DatabaseServiceImpl implements DatabaseService {
     @NonNull
     private static Product getProduct(ProductsRecord rec, DSLContext dsl) {
         List<ProductMachine> machinery = dsl.select(MACHINES.ID, MACHINES.NAME,
-                        PRODUCT_MACHINES.STEP_NUMBER, PRODUCT_MACHINE_OPTION,
+                        PRODUCT_MACHINES.STEP_NUMBER, PRODUCT_MACHINES.MACHINE_OPTION,
                         PRODUCT_MACHINES.SECONDS_PER_UNIT, PRODUCT_MACHINES.SECONDS_PER_PACK)
                 .from(PRODUCT_MACHINES)
                 .join(MACHINES).on(MACHINES.ID.eq(PRODUCT_MACHINES.MACHINE_ID))
                 .where(PRODUCT_MACHINES.PRODUCT_ID.eq(rec.getId()))
-                .orderBy(PRODUCT_MACHINES.STEP_NUMBER.asc(), PRODUCT_MACHINE_OPTION.asc(),
+                .orderBy(PRODUCT_MACHINES.STEP_NUMBER.asc(), PRODUCT_MACHINES.MACHINE_OPTION.asc(),
                         PRODUCT_MACHINES.ID.asc())
                 .fetch(r -> new ProductMachine(r.get(MACHINES.ID), r.get(MACHINES.NAME),
                         r.get(PRODUCT_MACHINES.STEP_NUMBER),
-                        r.get(PRODUCT_MACHINE_OPTION),
+                        r.get(PRODUCT_MACHINES.MACHINE_OPTION),
                         r.get(PRODUCT_MACHINES.SECONDS_PER_UNIT),
                         r.get(PRODUCT_MACHINES.SECONDS_PER_PACK)));
 
@@ -386,8 +377,8 @@ public class DatabaseServiceImpl implements DatabaseService {
 
             List<ProductMachine> machinery = product.machinery();
             if (machinery != null && !machinery.isEmpty()) {
-                for (int i = 0; i < machinery.size(); i++) {
-                    String machineName = machinery.get(i).name();
+                for (ProductMachine productMachine : machinery) {
+                    String machineName = productMachine.name();
 
                     Integer machineId = dsl.select(MACHINES.ID)
                             .from(MACHINES)
@@ -397,7 +388,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     if (machineId == null) {
                         machineId = dsl.insertInto(MACHINES)
                                 .set(MACHINES.NAME, machineName)
-                                .set(MACHINE_GROUP, machineName)
+                                .set(MACHINES.GROUP, machineName)
                                 .returning(MACHINES.ID)
                                 .fetchOne(MACHINES.ID);
 
@@ -409,12 +400,12 @@ public class DatabaseServiceImpl implements DatabaseService {
 
                     dsl.insertInto(PRODUCT_MACHINES)
                             .set(PRODUCT_MACHINES.PRODUCT_ID, productId)
-                            .set(PRODUCT_MACHINES.STEP_NUMBER, machinery.get(i).stepNumber())
-                            .set(PRODUCT_MACHINE_OPTION, machinery.get(i).machineOption())
+                            .set(PRODUCT_MACHINES.STEP_NUMBER, productMachine.stepNumber())
+                            .set(PRODUCT_MACHINES.MACHINE_OPTION, productMachine.machineOption())
                             .set(PRODUCT_MACHINES.MACHINE_ID, machineId)
-                            .set(PRODUCT_MACHINES.SECONDS_PER_UNIT, machinery.get(i)
+                            .set(PRODUCT_MACHINES.SECONDS_PER_UNIT, productMachine
                                     .secondsPerUnit())
-                            .set(PRODUCT_MACHINES.SECONDS_PER_PACK, machinery.get(i)
+                            .set(PRODUCT_MACHINES.SECONDS_PER_PACK, productMachine
                                     .setupPerPack())
                             .execute();
                 }
@@ -456,17 +447,17 @@ public class DatabaseServiceImpl implements DatabaseService {
         return TryUtils.tryCatch(() -> {
             String machineGroup = machine.group();
             if (machineGroup == null || machineGroup.isBlank()) {
-                machineGroup = outerDsl.select(MACHINE_GROUP)
+                machineGroup = outerDsl.select(MACHINES.GROUP)
                         .from(MACHINES)
                         .where(MACHINES.ID.eq(id))
-                        .fetchOne(MACHINE_GROUP);
+                        .fetchOne(MACHINES.GROUP);
             }
             if (machineGroup == null || machineGroup.isBlank()) {
                 machineGroup = machine.name();
             }
             int updated = outerDsl.update(MACHINES)
                     .set(MACHINES.NAME, machine.name())
-                    .set(MACHINE_GROUP, machineGroup)
+                    .set(MACHINES.GROUP, machineGroup)
                     .set(MACHINES.THICKNESS_SETUP, machine.thicknessSetup())
                     .set(MACHINES.EDGE_SETUP, machine.edgeSetup())
                     .set(MACHINES.PITCH_SETUP, machine.pitchSetup())
@@ -623,7 +614,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                             leftRightPhaseApplies
                     );
 
-                    insertRpiCompletionParams(dsl, jobPartId, machineIds);
+                    insertRpiCompletionParams(dsl, jobPartId);
 
                     return true;
                 })
@@ -756,8 +747,7 @@ public class DatabaseServiceImpl implements DatabaseService {
 
     private static void insertRpiCompletionParams(
             DSLContext dsl,
-            int jobPartId,
-            List<Integer> machineIds) {
+            int jobPartId) {
 
         var existing = JOB_PART_PARAMS.as("existing");
 
@@ -1259,9 +1249,7 @@ public class DatabaseServiceImpl implements DatabaseService {
 
                 List<ProductMachine> machinery = product.machinery();
                 if (machinery != null && !machinery.isEmpty()) {
-                    for (int i = 0; i < machinery.size(); i++) {
-                        ProductMachine machine = machinery.get(i);
-
+                    for (ProductMachine machine : machinery) {
                         Integer machineId = dsl.select(MACHINES.ID)
                                 .from(MACHINES)
                                 .where(MACHINES.NAME.eq(machine.name()))
@@ -1270,7 +1258,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                         if (machineId == null) {
                             machineId = dsl.insertInto(MACHINES)
                                     .set(MACHINES.NAME, machine.name())
-                                    .set(MACHINE_GROUP, machine.name())
+                                    .set(MACHINES.GROUP, machine.name())
                                     .returning(MACHINES.ID)
                                     .fetchOne(MACHINES.ID);
                             if (machineId == null) {
@@ -1282,7 +1270,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                         dsl.insertInto(PRODUCT_MACHINES)
                                 .set(PRODUCT_MACHINES.PRODUCT_ID, product.id())
                                 .set(PRODUCT_MACHINES.STEP_NUMBER, machine.stepNumber())
-                                .set(PRODUCT_MACHINE_OPTION, machine.machineOption())
+                                .set(PRODUCT_MACHINES.MACHINE_OPTION, machine.machineOption())
                                 .set(PRODUCT_MACHINES.MACHINE_ID, machineId)
                                 .set(PRODUCT_MACHINES.SECONDS_PER_UNIT, machine.secondsPerUnit())
                                 .set(PRODUCT_MACHINES.SECONDS_PER_PACK, machine.setupPerPack())
@@ -1477,10 +1465,10 @@ public class DatabaseServiceImpl implements DatabaseService {
                     }
                 } else if (Objects.equals(scheduleDetails.getFirstOffJobPartParamId(),
                         signOffParamId)) {
-                    Boolean firstOffQcRequired = innerDsl.select(FIRST_OFF_JOB_QC)
+                    Boolean firstOffQcRequired = innerDsl.select(JOB_PART_OPERATION.FIRST_OFF_JOB_QC)
                             .from(JOB_PART_OPERATION)
                             .where(JOB_PART_OPERATION.ID.eq(operationId))
-                            .fetchOne(FIRST_OFF_JOB_QC);
+                            .fetchOne(JOB_PART_OPERATION.FIRST_OFF_JOB_QC);
                     if (Boolean.TRUE.equals(firstOffQcRequired) && !firstOffQc) {
                         throw new DataException("Please confirm QC check performed.");
                     }
@@ -1761,7 +1749,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                             record -> new Machine(
                                     record.get(MACHINES.ID),
                                     record.get(MACHINES.NAME),
-                                    record.get(MACHINE_GROUP),
+                                    record.get(MACHINES.GROUP),
                                     record.get(MACHINES.THICKNESS_SETUP),
                                     record.get(MACHINES.EDGE_SETUP),
                                     record.get(MACHINES.PITCH_SETUP),
@@ -1774,7 +1762,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .collect(Collectors.toMap(
                             Entry::getKey,
                             Entry::getValue,
-                            (first, second) -> first,
+                            (first, _) -> first,
                             LinkedHashMap::new
                     ));
         }
@@ -2523,12 +2511,12 @@ public class DatabaseServiceImpl implements DatabaseService {
 
         var machines = innerDsl.select(PRODUCT_MACHINES.ID, PRODUCT_MACHINES.PRODUCT_ID,
                         PRODUCT_MACHINES.STEP_NUMBER, PRODUCT_MACHINES.MACHINE_ID,
-                        PRODUCT_MACHINE_OPTION, PRODUCT_MACHINES.SECONDS_PER_UNIT,
+                        PRODUCT_MACHINES.MACHINE_OPTION, PRODUCT_MACHINES.SECONDS_PER_UNIT,
                         PRODUCT_MACHINES.SECONDS_PER_PACK)
                 .from(PRODUCT_MACHINES)
                 .where(PRODUCT_MACHINES.PRODUCT_ID.eq(
                         jobPartRecord.get(PRODUCT_MACHINES.PRODUCT_ID)))
-                .orderBy(PRODUCT_MACHINES.STEP_NUMBER.asc(), PRODUCT_MACHINE_OPTION.asc(),
+                .orderBy(PRODUCT_MACHINES.STEP_NUMBER.asc(), PRODUCT_MACHINES.MACHINE_OPTION.asc(),
                         PRODUCT_MACHINES.ID.asc())
                 .fetch();
         int stepCount = machines.stream()
@@ -2536,35 +2524,34 @@ public class DatabaseServiceImpl implements DatabaseService {
                 .collect(Collectors.toSet())
                 .size();
 
-        return IntStream.range(0, machines.size())
-                .mapToObj(index -> new SchedulableJobPart(
-                        jobPartRecord.get(JOB_PART.ID),
-                        jobPartRecord.get(JOB.ID),
-                        jobPartRecord.get(JOB.NUMBER),
-                        jobPartRecord.get(PRODUCTS.NAME),
-                        jobPartRecord.get(PRODUCTS.OLD_NAME),
-                        machines.get(index).get(PRODUCT_MACHINES.MACHINE_ID),
-                        jobPartRecord.get(JOB_PART.QUANTITY),
-                        machines.get(index).get(PRODUCT_MACHINES.STEP_NUMBER),
-                        jobPartRecord.get(PRODUCTS.LENGTH),
-                        jobPartRecord.get(PRODUCTS.WIDTH),
-                        jobPartRecord.get(PRODUCTS.THICKNESS),
-                        jobPartRecord.get(PRODUCTS.EDGE),
-                        jobPartRecord.get(PRODUCTS.PITCH),
-                        jobPartRecord.get(PRODUCTS.PROFILE),
-                        jobPartRecord.get(JOB_PART.STATUS),
-                        jobPartRecord.get(JOB.STATUS),
-                        jobPartRecord.get(JOB_PART.PART_NUMBER),
-                        jobPartRecord.get(JOB.PARTS),
-                        jobPartRecord.get(JOB.DUE),
-                        machines.get(index).get(PRODUCT_MACHINES.SECONDS_PER_UNIT) * jobPartRecord.get(
-                                JOB_PART.QUANTITY),
-                        machines.get(index).get(PRODUCT_MACHINES.SECONDS_PER_PACK) * (jobPartRecord.get(
-                                JOB_PART.QUANTITY)
-                                / jobPartRecord.get(PRODUCTS.PACK_SIZE) + 1),
-                        stepCount,
-                        jobPartRecord.get(JOB_PART.PRODUCT_ID)
-                )).toList();
+        return machines.stream().map(machine -> new SchedulableJobPart(
+                jobPartRecord.get(JOB_PART.ID),
+                jobPartRecord.get(JOB.ID),
+                jobPartRecord.get(JOB.NUMBER),
+                jobPartRecord.get(PRODUCTS.NAME),
+                jobPartRecord.get(PRODUCTS.OLD_NAME),
+                machine.get(PRODUCT_MACHINES.MACHINE_ID),
+                jobPartRecord.get(JOB_PART.QUANTITY),
+                machine.get(PRODUCT_MACHINES.STEP_NUMBER),
+                jobPartRecord.get(PRODUCTS.LENGTH),
+                jobPartRecord.get(PRODUCTS.WIDTH),
+                jobPartRecord.get(PRODUCTS.THICKNESS),
+                jobPartRecord.get(PRODUCTS.EDGE),
+                jobPartRecord.get(PRODUCTS.PITCH),
+                jobPartRecord.get(PRODUCTS.PROFILE),
+                jobPartRecord.get(JOB_PART.STATUS),
+                jobPartRecord.get(JOB.STATUS),
+                jobPartRecord.get(JOB_PART.PART_NUMBER),
+                jobPartRecord.get(JOB.PARTS),
+                jobPartRecord.get(JOB.DUE),
+                machine.get(PRODUCT_MACHINES.SECONDS_PER_UNIT) * jobPartRecord.get(
+                        JOB_PART.QUANTITY),
+                machine.get(PRODUCT_MACHINES.SECONDS_PER_PACK) * (jobPartRecord.get(
+                        JOB_PART.QUANTITY)
+                        / jobPartRecord.get(PRODUCTS.PACK_SIZE) + 1),
+                stepCount,
+                jobPartRecord.get(JOB_PART.PRODUCT_ID)
+        )).toList();
     }
 
     @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
@@ -2884,9 +2871,10 @@ public class DatabaseServiceImpl implements DatabaseService {
                             JOB_PART_OPERATION.STATUS,
                             JOB_PART_OPERATION.START_JOB_PART_PARAM_ID,
                             JOB_PART_OPERATION.FIRST_OFF_JOB_PART_PARAM_ID,
-                            FIRST_OFF_JOB_QC,
+                            JOB_PART_OPERATION.FIRST_OFF_JOB_QC,
                             JOB_PART_OPERATION.FINISH_JOB_PART_PARAM_ID,
-                            JOB_PART_OPERATION.MACHINE_ID
+                            JOB_PART_OPERATION.MACHINE_ID,
+                            JOB_PART.PRODUCT_ID
                     )
                     .from(JOB_PART_OPERATION)
                     .join(JOB_PART)
@@ -2944,10 +2932,11 @@ public class DatabaseServiceImpl implements DatabaseService {
                 rec.get(JOB_PART_OPERATION.FINISH_JOB_PART_PARAM_ID),
                 rec.get(JOB.ID),
                 rec.get(JOB_PART_OPERATION.JOB_PART_ID),
+                rec.get(JOB_PART.PRODUCT_ID),
                 rec.get(JOB_PART_OPERATION.MACHINE_ID),
                 rec.get(JOB_PART_OPERATION.STEP_NUMBER),
                 rec.get(JOB_PART_OPERATION.FIRST_OFF_AT),
-                Boolean.TRUE.equals(rec.get(FIRST_OFF_JOB_QC))
+                Boolean.TRUE.equals(rec.get(JOB_PART_OPERATION.FIRST_OFF_JOB_QC))
         );
     }
 
@@ -3364,10 +3353,10 @@ public class DatabaseServiceImpl implements DatabaseService {
                 throw new DataException("Delay reason is required.");
             }
 
-            Boolean existingFirstOffQc = innerDsl.select(FIRST_OFF_JOB_QC)
+            Boolean existingFirstOffQc = innerDsl.select(JOB_PART_OPERATION.FIRST_OFF_JOB_QC)
                     .from(JOB_PART_OPERATION)
                     .where(JOB_PART_OPERATION.ID.eq(jobPart.operationId()))
-                    .fetchOne(FIRST_OFF_JOB_QC);
+                    .fetchOne(JOB_PART_OPERATION.FIRST_OFF_JOB_QC);
             innerDsl.insertInto(JOB_PART_OPERATION_DELAY)
                     .set(JOB_PART_OPERATION_DELAY.JOB_PART_OPERATION_ID, jobPart.operationId())
                     .set(JOB_PART_OPERATION_DELAY.OLD_JOB_PART_ID, existing.getJobPartId())
@@ -3396,7 +3385,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .set(JOB_PART_OPERATION_DELAY.OLD_ACTUAL_FINISH_AT,
                             existing.getActualFinishAt())
                     .set(JOB_PART_OPERATION_DELAY.OLD_FIRST_OFF_AT, existing.getFirstOffAt())
-                    .set(OLD_FIRST_OFF_JOB_QC, existingFirstOffQc)
+                    .set(JOB_PART_OPERATION_DELAY.OLD_FIRST_OFF_JOB_QC, existingFirstOffQc)
                     .set(JOB_PART_OPERATION_DELAY.OLD_START_JOB_PART_PARAM_ID,
                             existing.getStartJobPartParamId())
                     .set(JOB_PART_OPERATION_DELAY.OLD_FIRST_OFF_JOB_PART_PARAM_ID,
@@ -3478,7 +3467,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                         signOffParams.getStartSignOffParam(newParams))
                 .set(JOB_PART_OPERATION.FIRST_OFF_JOB_PART_PARAM_ID,
                         signOffParams.getFirstOffSignOffParam(newParams))
-                .set(FIRST_OFF_JOB_QC, signOffParams.isFirstOffQc())
+                .set(JOB_PART_OPERATION.FIRST_OFF_JOB_QC, signOffParams.isFirstOffQc())
                 .set(JOB_PART_OPERATION.FINISH_JOB_PART_PARAM_ID,
                         signOffParams.getFinishSignOffParam(newParams))
                 .execute();

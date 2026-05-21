@@ -56,6 +56,7 @@ interface TimeRange {
 interface ScheduledJob extends SchedulableJobPart {
   uid: string;
   machineId: number;
+  machineOptions: Record<number, MachineTiming>;
   startMinute: number;
   endMinute: number;
   topPx: number;
@@ -74,10 +75,18 @@ interface ScheduledJob extends SchedulableJobPart {
 interface DragState {
   uid: string;
   machineId: number;
+  sourceMachineId: number;
+  pointerId: number;
   startY: number;
   originalVisibleMinute: number;
   source: 'schedule' | 'bucket';
   bucketJob?: ScheduledJob;
+}
+
+interface MachineTiming {
+  timeOnMachineSeconds: number;
+  timeForPacksSeconds: number;
+  productId: number;
 }
 
 interface ResolvedScheduleDay {
@@ -187,7 +196,12 @@ interface MachineEntry {
             (drop)="onMachineColumnDrop($event)"
             (dragend)="onMachineColumnDragEnd()"
           >
-            {{ entry.machine.name }}
+            <span class="machine-title">
+              <span class="machine-title__name">{{ entry.machine.name }}</span>
+              @if (machineGroupLabel(entry.machine)) {
+                <span class="machine-title__group">{{ machineGroupLabel(entry.machine) }}</span>
+              }
+            </span>
           </div>
         }
       </div>
@@ -675,12 +689,28 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
     return ids;
   });
 
+  readonly usedMachineGroups = computed(() => {
+    const machinesById = new Map((this.machines() ?? []).map(machine => [machine.id, machine]));
+    const groups = new Set<string>();
+
+    for (const id of this.usedMachineIds()) {
+      const machine = machinesById.get(id);
+
+      if (machine) {
+        groups.add(this.getMachineGroup(machine));
+      }
+    }
+
+    return groups;
+  });
+
   readonly visibleMachines = computed(() => {
     const usedIds = this.usedMachineIds();
+    const usedGroups = this.usedMachineGroups();
     const preferredOrder = this.getResolvedPreferredMachineOrder();
 
     return (this.machines() ?? [])
-      .filter(machine => usedIds.has(machine.id))
+      .filter(machine => usedIds.has(machine.id) || usedGroups.has(this.getMachineGroup(machine)))
       .sort((a, b) => {
         const ai = preferredOrder.indexOf(a.id);
         const bi = preferredOrder.indexOf(b.id);
@@ -793,6 +823,53 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
     }
 
     this.setPreferredMachineOrder(this.dedupeMachineOrder(nextOrder));
+  }
+
+  machineGroupLabel(machine: MachineInput): string | null {
+    const group = this.getMachineGroup(machine);
+
+    return group !== this.normaliseMachineGroupValue(machine.name) ? group : null;
+  }
+
+  private getMachineGroup(machine: MachineInput): string {
+    return this.normaliseMachineGroupValue(machine.group) || this.normaliseMachineGroupValue(machine.name);
+  }
+
+  private normaliseMachineGroupValue(value: string | null | undefined): string {
+    return (value ?? '').trim();
+  }
+
+  private getValidTargetMachineId(job: ScheduledJob | null, machineId: number | null): number | null {
+    if (!job || machineId === null) return null;
+
+    return this.canUseMachineForJob(job, machineId) ? machineId : null;
+  }
+
+  private canUseMachineForJob(job: ScheduledJob, machineId: number): boolean {
+    if (!job.machineOptions[machineId]) return false;
+
+    const currentMachine = this.machines().find(machine => machine.id === job.machineId);
+    const targetMachine = this.machines().find(machine => machine.id === machineId);
+
+    if (!currentMachine || !targetMachine) return false;
+
+    return this.getMachineGroup(currentMachine) === this.getMachineGroup(targetMachine);
+  }
+
+  private withMachineSelection(job: ScheduledJob, machineId: number): ScheduledJob {
+    const timing = job.machineOptions[machineId];
+
+    if (!timing) {
+      return { ...job };
+    }
+
+    return {
+      ...job,
+      machineId,
+      productId: timing.productId,
+      timeOnMachineSeconds: timing.timeOnMachineSeconds,
+      timeForPacksSeconds: timing.timeForPacksSeconds,
+    };
   }
 
   private getResolvedPreferredMachineOrder(): number[] {
@@ -1001,10 +1078,13 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
 
     this.draggedJobsByMachineSig.set(cloned);
     this.dragMovedSig.set(false);
+    this.capturePointer(event);
 
     this.dragStateSig.set({
       uid: job.uid,
       machineId: job.machineId,
+      sourceMachineId: job.machineId,
+      pointerId: event.pointerId,
       startY: event.clientY,
       originalVisibleMinute: this.getVisibleMinutesUntil(job.startMinute, this.restPeriods()),
       source: 'schedule',
@@ -1029,10 +1109,13 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
 
     this.draggedJobsByMachineSig.set(cloned);
     this.dragMovedSig.set(false);
+    this.capturePointer(event);
 
     this.dragStateSig.set({
       uid: job.uid,
       machineId: job.machineId,
+      sourceMachineId: job.machineId,
+      pointerId: event.pointerId,
       startY: event.clientY,
       originalVisibleMinute: 0,
       source: 'bucket',
@@ -1046,6 +1129,8 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
     const snapshot = this.draggedJobsByMachineSig();
 
     if (!drag || !snapshot) return;
+    if (event.pointerId !== drag.pointerId) return;
+    if (!drag.bucketJob) return;
 
     const delta = event.clientY - drag.startY;
 
@@ -1053,66 +1138,76 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
       this.dragMovedSig.set(true);
     }
 
-    const list = [...(snapshot[drag.machineId] ?? [])];
-    const idx = list.findIndex(j => j.uid === drag.uid);
-
     if (drag.source === 'schedule') {
       const bucketMachineId = this.getBucketMachineIdAtPointer(event);
-      this.bucketDropTargetMachineIdSig.set(bucketMachineId === drag.machineId ? bucketMachineId : null);
+      const bucketTargetMachineId = this.getValidTargetMachineId(drag.bucketJob, bucketMachineId);
+      this.bucketDropTargetMachineIdSig.set(bucketTargetMachineId);
 
-      if (bucketMachineId === drag.machineId) {
-        snapshot[drag.machineId] = list.filter(j => j.uid !== drag.uid);
-        this.draggedJobsByMachineSig.set({ ...snapshot });
+      if (bucketTargetMachineId !== null) {
+        const withoutJob = this.removeJobFromMap(snapshot, drag.uid);
+        this.cascadeLanesExcluding(withoutJob, [drag.sourceMachineId, drag.machineId], bucketTargetMachineId);
+        this.draggedJobsByMachineSig.set(withoutJob);
+        this.dragStateSig.set({
+          ...drag,
+          machineId: bucketTargetMachineId,
+          bucketJob: this.withMachineSelection(drag.bucketJob, bucketTargetMachineId),
+        });
         return;
       }
-
-      if (idx === -1 && drag.bucketJob) {
-        list.push({ ...drag.bucketJob });
-      }
     }
+
+    const laneMachineId = this.getLaneMachineIdAtPointer(event);
+    const targetMachineId = this.getValidTargetMachineId(drag.bucketJob, laneMachineId)
+      ?? (drag.source === 'schedule' ? drag.machineId : null);
 
     if (drag.source === 'bucket') {
       this.bucketDropTargetMachineIdSig.set(null);
-      const laneMachineId = this.getLaneMachineIdAtPointer(event);
 
-      if (laneMachineId !== drag.machineId || !drag.bucketJob) {
-        snapshot[drag.machineId] = list.filter(j => j.uid !== drag.uid);
-        this.draggedJobsByMachineSig.set({ ...snapshot });
+      if (targetMachineId === null) {
+        const withoutJob = this.removeJobFromMap(snapshot, drag.uid);
+        this.cascadeLanes(withoutJob, [drag.machineId]);
+        this.draggedJobsByMachineSig.set(withoutJob);
         return;
       }
 
-      const startMinute = this.getClockMinuteAtPointer(event, laneMachineId);
+      const startMinute = this.getClockMinuteAtPointer(event, targetMachineId);
 
       if (startMinute === null) {
-        snapshot[drag.machineId] = list.filter(j => j.uid !== drag.uid);
-        this.draggedJobsByMachineSig.set({ ...snapshot });
+        const withoutJob = this.removeJobFromMap(snapshot, drag.uid);
+        this.cascadeLanes(withoutJob, [drag.machineId]);
+        this.draggedJobsByMachineSig.set(withoutJob);
         return;
-      }
-
-      if (idx === -1) {
-        list.push({
-          ...drag.bucketJob,
-          startMinute,
-          endMinute: startMinute,
-          topPx: 0,
-          heightPx: 0,
-        });
       }
     }
 
-    snapshot[drag.machineId] = list;
+    if (targetMachineId === null) return;
 
-    const currentList = [...list];
+    const selectedJob = this.withMachineSelection(drag.bucketJob, targetMachineId);
+    const nextSnapshot = this.removeJobFromMap(snapshot, drag.uid);
+    this.cascadeLanesExcluding(nextSnapshot, [drag.sourceMachineId, drag.machineId], targetMachineId);
+    const currentList = [...(nextSnapshot[targetMachineId] ?? [])];
     const currentIdx = currentList.findIndex(j => j.uid === drag.uid);
 
-    if (currentIdx === -1) return;
+    if (currentIdx === -1) {
+      currentList.push({
+        ...selectedJob,
+        startMinute: selectedJob.startMinute,
+        endMinute: selectedJob.endMinute,
+        topPx: 0,
+        heightPx: selectedJob.heightPx,
+      });
+    }
 
-    const job = { ...currentList[currentIdx] };
+    const nextIdx = currentList.findIndex(j => j.uid === drag.uid);
+
+    if (nextIdx === -1) return;
+
+    const job = { ...currentList[nextIdx] };
     const periods = this.restPeriods();
     const logicalRanges = this.logicalRestRanges();
 
     const pointerStartMinute = drag.source === 'bucket'
-      ? this.getClockMinuteAtPointer(event, drag.machineId)
+      ? this.getClockMinuteAtPointer(event, targetMachineId)
       : null;
     const rawStartMinute = pointerStartMinute ?? this.visibleMinuteToClockMinute(
       Math.max(
@@ -1122,14 +1217,28 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
       periods
     );
     const startMinute = this.adjustStart(rawStartMinute, logicalRanges);
+    const draggedHeightPx = job.heightPx;
+    const draggedEndMinute = job.endMinute;
 
     job.startMinute = startMinute;
+    job.endMinute = draggedEndMinute;
+    job.heightPx = draggedHeightPx;
+    job.machineId = targetMachineId;
 
-    currentList[currentIdx] = job;
-    snapshot[drag.machineId] = currentList;
-    this.draggedJobsByMachineSig.set(
-      this.insertAndCascadeLane(snapshot, drag.machineId, drag.uid)
-    );
+    currentList[nextIdx] = job;
+    nextSnapshot[targetMachineId] = currentList;
+    this.dragStateSig.set({
+      ...drag,
+      machineId: targetMachineId,
+      bucketJob: this.withMachineSelection(drag.bucketJob, targetMachineId),
+    });
+    this.applyDurationMetrics(job);
+    job.heightPx = draggedHeightPx;
+    job.topPx = this.clockMinuteToTopPx(job.startMinute, periods);
+    currentList[nextIdx] = job;
+    nextSnapshot[targetMachineId] = currentList;
+    this.validateSequenceMap(nextSnapshot);
+    this.draggedJobsByMachineSig.set({ ...nextSnapshot });
   }
 
   @HostListener('document:pointerup', ['$event'])
@@ -1138,25 +1247,32 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
     const snapshot = this.draggedJobsByMachineSig();
 
     if (drag && snapshot) {
+      if (event.pointerId !== drag.pointerId) return;
+
       const bucketMachineId = this.getBucketMachineIdAtPointer(event);
       const laneMachineId = this.getLaneMachineIdAtPointer(event);
+      const bucketTargetMachineId = this.getValidTargetMachineId(drag.bucketJob ?? null, bucketMachineId);
+      const laneTargetMachineId = this.getValidTargetMachineId(drag.bucketJob ?? null, laneMachineId);
 
-      if (drag.source === 'schedule' && bucketMachineId === drag.machineId) {
+      if (drag.source === 'schedule' && bucketTargetMachineId !== null) {
         const job = drag.bucketJob ?? this.findJobInMap(this.jobsByMachine(), drag.uid);
         const withoutJob = this.removeJobFromMap(snapshot, drag.uid);
+        this.cascadeLanesExcluding(withoutJob, [drag.sourceMachineId, drag.machineId], bucketTargetMachineId);
 
         if (job) {
-          this.addJobToBucket(job);
+          this.addJobToBucket(this.withMachineSelection(job, bucketTargetMachineId));
         }
 
         this.validateSequenceMap(withoutJob);
         this.overriddenJobsByMachineSig.set(withoutJob);
-      } else if (drag.source === 'bucket' && laneMachineId === drag.machineId) {
-        const updated = this.insertAndCascadeLane(snapshot, drag.machineId, drag.uid);
-        this.removeJobFromBucket(drag.machineId, drag.uid);
+      } else if (drag.source === 'bucket' && laneTargetMachineId !== null) {
+        const updated = this.insertAndCascadeLane(snapshot, laneTargetMachineId, drag.uid);
+        this.removeJobFromBucket(drag.sourceMachineId, drag.uid);
         this.overriddenJobsByMachineSig.set(updated);
       } else if (drag.source === 'bucket') {
-        this.overriddenJobsByMachineSig.set(this.removeJobFromMap(snapshot, drag.uid));
+        const withoutJob = this.removeJobFromMap(snapshot, drag.uid);
+        this.cascadeLanes(withoutJob, [drag.machineId]);
+        this.overriddenJobsByMachineSig.set(withoutJob);
       } else {
         const updated = this.insertAndCascadeLane(snapshot, drag.machineId, drag.uid);
         this.overriddenJobsByMachineSig.set(updated);
@@ -1167,12 +1283,32 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
       this.draggedJobsByMachineSig.set(null);
     }
 
+    if (drag) {
+      this.releasePointer(event);
+    }
+
     this.dragStateSig.set(null);
     this.bucketDropTargetMachineIdSig.set(null);
 
     queueMicrotask(() => {
       this.dragMovedSig.set(false);
     });
+  }
+
+  private capturePointer(event: PointerEvent): void {
+    const target = event.currentTarget as HTMLElement | null;
+
+    if (target?.setPointerCapture) {
+      target.setPointerCapture(event.pointerId);
+    }
+  }
+
+  private releasePointer(event: PointerEvent): void {
+    const target = event.currentTarget as HTMLElement | null;
+
+    if (target?.releasePointerCapture && target.hasPointerCapture?.(event.pointerId)) {
+      target.releasePointerCapture(event.pointerId);
+    }
   }
 
   @HostListener('document:click', ['$event'])
@@ -1244,7 +1380,7 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
       map[machine.id] = [];
     }
 
-    jobs.forEach((job, i) => {
+    this.getLogicalScheduleJobs(jobs).forEach((job) => {
       const machineId = job.machineId;
 
       if (!cursor.has(machineId)) return;
@@ -1273,8 +1409,9 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
 
       const scheduled: ScheduledJob = {
         ...job,
-        uid: `${job.jobPartId}-${i}`,
+        uid: this.getLogicalJobKey(job),
         machineId,
+        machineOptions: this.getMachineOptionsForJob(jobs, job),
         startMinute: start,
         endMinute: end,
         topPx: 0,
@@ -1302,20 +1439,26 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
     return map;
   }
 
-  private insertAndCascadeLane(
+  private cascadeLanes(snapshot: Record<number, ScheduledJob[]>, machineIds: number[]): void {
+    for (const machineId of [...new Set(machineIds)]) {
+      this.cascadeLane(snapshot, machineId);
+    }
+
+    this.validateSequenceMap(snapshot);
+  }
+
+  private cascadeLanesExcluding(
     snapshot: Record<number, ScheduledJob[]>,
-    machineId: number,
-    draggedUid: string
-  ): Record<number, ScheduledJob[]> {
+    machineIds: number[],
+    excludedMachineId: number
+  ): void {
+    this.cascadeLanes(snapshot, machineIds.filter(machineId => machineId !== excludedMachineId));
+  }
+
+  private cascadeLane(snapshot: Record<number, ScheduledJob[]>, machineId: number): void {
     const periods = this.restPeriods();
     const logicalRanges = this.logicalRestRanges();
-    const lane = [...(snapshot[machineId] ?? [])].map(j => ({ ...j }));
-
-    const draggedIndex = lane.findIndex(j => j.uid === draggedUid);
-
-    if (draggedIndex === -1) return { ...snapshot };
-
-    const sortedLane = this.sortLaneJobs(lane, draggedUid);
+    const sortedLane = this.sortLaneJobs(snapshot[machineId] ?? []);
 
     for (let i = 0; i < sortedLane.length; i++) {
       const prev = i > 0 ? sortedLane[i - 1] : null;
@@ -1338,6 +1481,64 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
     }
 
     snapshot[machineId] = sortedLane;
+  }
+
+  private getLogicalScheduleJobs(jobs: SchedulableJobPart[]): SchedulableJobPart[] {
+    const grouped = new Map<string, SchedulableJobPart[]>();
+
+    for (const job of jobs) {
+      const key = this.getLogicalJobKey(job);
+      grouped.set(key, [...(grouped.get(key) ?? []), job]);
+    }
+
+    return [...grouped.values()]
+      .map(options => options.find(job => job.locked) ?? options[0])
+      .sort((a, b) => {
+        const dueDiff = moment(a.dueDate).valueOf() - moment(b.dueDate).valueOf();
+
+        if (dueDiff !== 0) return dueDiff;
+        if (a.jobNumber !== b.jobNumber) return a.jobNumber - b.jobNumber;
+        if (a.partNo !== b.partNo) return a.partNo - b.partNo;
+
+        return a.stepNumber - b.stepNumber;
+      });
+  }
+
+  private getLogicalJobKey(job: SchedulableJobPart): string {
+    return `${job.jobPartId}:${job.stepNumber}`;
+  }
+
+  private getMachineOptionsForJob(
+    jobs: SchedulableJobPart[],
+    selected: SchedulableJobPart
+  ): Record<number, MachineTiming> {
+    const key = this.getLogicalJobKey(selected);
+
+    return jobs
+      .filter(job => this.getLogicalJobKey(job) === key)
+      .reduce<Record<number, MachineTiming>>((options, job) => ({
+        ...options,
+        [job.machineId]: {
+          timeOnMachineSeconds: job.timeOnMachineSeconds,
+          timeForPacksSeconds: job.timeForPacksSeconds,
+          productId: job.productId,
+        },
+      }), {});
+  }
+
+  private insertAndCascadeLane(
+    snapshot: Record<number, ScheduledJob[]>,
+    machineId: number,
+    draggedUid: string
+  ): Record<number, ScheduledJob[]> {
+    const lane = [...(snapshot[machineId] ?? [])].map(j => ({ ...j }));
+
+    const draggedIndex = lane.findIndex(j => j.uid === draggedUid);
+
+    if (draggedIndex === -1) return { ...snapshot };
+
+    snapshot[machineId] = this.sortLaneJobs(lane, draggedUid);
+    this.cascadeLane(snapshot, machineId);
     this.validateSequenceMap(snapshot);
 
     return { ...snapshot };
@@ -1419,10 +1620,15 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
     periods: RestPeriod[]
   ): Record<number, ScheduledJob[]> {
     const clone: Record<number, ScheduledJob[]> = {};
+    const draggedUid = this.dragStateSig()?.uid ?? null;
 
     for (const [machineId, jobs] of Object.entries(map)) {
       clone[+machineId] = jobs.map(job => {
         const copy = { ...job };
+
+        if (draggedUid === copy.uid) {
+          return copy;
+        }
 
         this.applyDurationMetrics(copy);
         this.applyVisualMetrics(copy, periods);

@@ -297,6 +297,7 @@ export interface ScheduledJobPartView {
   actualFinishParamId: number,
   jobId: number;
   jobPartId: number;
+  productId: number;
   machineId: number;
   stepNumber: number;
   firstOffAt: string | null;
