@@ -26,6 +26,7 @@ interface RawConfigsResponse {
 export interface MachineInput {
     id: number;
     name: string;
+    group: string;
     thicknessSetup: number;
     edgeSetup: number;
     pitchSetup: number;

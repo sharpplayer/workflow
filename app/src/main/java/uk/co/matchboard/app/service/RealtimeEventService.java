@@ -1,5 +1,7 @@
 package uk.co.matchboard.app.service;
 
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,8 +21,6 @@ import uk.co.matchboard.app.model.event.JobPartChangedEvent;
 import uk.co.matchboard.app.model.event.ScheduleChangedEvent;
 import uk.co.matchboard.app.model.job.JobPartParam;
 import uk.co.matchboard.app.model.job.JobWithOnePart;
-import jakarta.annotation.PostConstruct;
-import jakarta.annotation.PreDestroy;
 
 @Service
 public class RealtimeEventService {

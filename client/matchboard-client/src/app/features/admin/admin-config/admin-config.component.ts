@@ -15,7 +15,7 @@ type ConfigTab = 'list' | 'machine' | 'about';
 type ConfigMode = 'list' | 'new' | 'edit';
 type ConfigType = 'int' | 'string' | 'string[]' | 'colour[]';
 type MachineFormField = keyof Omit<MachineInput, 'id'>;
-type MachineNumericField = Exclude<MachineFormField, 'name'>;
+type MachineNumericField = Exclude<MachineFormField, 'name' | 'group'>;
 
 interface ConfigForm {
   name: string;
@@ -135,6 +135,7 @@ interface ConfigForm {
             <thead>
               <tr>
                 <th>Name</th>
+                <th>Group</th>
                 <th>Thickness Change</th>
                 <th>Edge Change</th>
                 <th>Pitch Change</th>
@@ -148,6 +149,15 @@ interface ConfigForm {
                 <tr>
                   @if (editingMachineId() === machine.id) {
                     <td>{{ machine.name }}</td>
+                    <td>
+                      <input
+                        class="table-input"
+                        type="text"
+                        autocomplete="off"
+                        [ngModel]="machineForm().group"
+                        (ngModelChange)="updateMachineForm('group', $event)"
+                      />
+                    </td>
                     <td>
                       <input
                         class="table-input number-input"
@@ -208,6 +218,7 @@ interface ConfigForm {
                     </td>
                   } @else {
                     <td>{{ machine.name }}</td>
+                    <td>{{ machine.group }}</td>
                     <td>{{ machine.thicknessSetup }}</td>
                     <td>{{ machine.edgeSetup }}</td>
                     <td>{{ machine.pitchSetup }}</td>
@@ -605,7 +616,7 @@ export class AdminConfigComponent implements OnInit {
     this.machineFormError.set(null);
     this.machineForm.update(form => ({
       ...form,
-      [field]: field === 'name' ? String(value) : Number(value)
+      [field]: field === 'name' || field === 'group' ? String(value) : Number(value)
     }));
   }
 
@@ -631,7 +642,8 @@ export class AdminConfigComponent implements OnInit {
     try {
       const saved = await this.configService.updateMachine({
         ...this.machineForm(),
-        name: this.machineForm().name.trim()
+        name: this.machineForm().name.trim(),
+        group: this.machineForm().group.trim()
       });
 
       this.machines.update(machines => machines.map(machine =>
@@ -708,6 +720,7 @@ export class AdminConfigComponent implements OnInit {
     return {
       id: 0,
       name: '',
+      group: '',
       thicknessSetup: 0,
       edgeSetup: 0,
       pitchSetup: 0,
@@ -720,6 +733,10 @@ export class AdminConfigComponent implements OnInit {
     const form = this.machineForm();
     if (form.name.trim() === '') {
       return 'Machine name is required.';
+    }
+
+    if (form.group.trim() === '') {
+      return 'Machine group is required.';
     }
 
     const values = [

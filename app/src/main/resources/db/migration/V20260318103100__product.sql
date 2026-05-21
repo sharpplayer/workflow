@@ -29,6 +29,7 @@ CREATE TABLE machines
 (
     id                  SERIAL PRIMARY KEY,
     name                TEXT UNIQUE NOT NULL,
+    "group"             TEXT        NOT NULL,
     thickness_setup     INTEGER     NOT NULL DEFAULT 600,
     edge_setup          INTEGER     NOT NULL DEFAULT 900,
     pitch_setup         INTEGER     NOT NULL DEFAULT 4500,
@@ -36,33 +37,35 @@ CREATE TABLE machines
     major_profile_setup INTEGER     NOT NULL DEFAULT 4500
 );
 
-INSERT INTO machines (name, thickness_setup, edge_setup, pitch_setup, profile_setup,
+INSERT INTO machines (name, "group", thickness_setup, edge_setup, pitch_setup, profile_setup,
                       major_profile_setup)
-VALUES ('BEAMSAW', 0, 0, 0, 0, 0),
-       ('MULTI PRO', 600, 900, 4500, 600, 4500),
-       ('1525', 600, 900, 4500, 600, 4500),
-       ('MINI PRO', 600, 900, 4500, 600, 4500),
-       ('MORBIDELLI', 600, 900, 4500, 600, 4500),
-       ('ANDERSON', 600, 900, 4500, 600, 4500),
-       ('LOGIC', 0, 0, 0, 0, 0),
-       ('SPINDLE', 0, 0, 0, 0, 0),
-       ('DENIBBING', 0, 0, 0, 0, 0),
-       ('MEZZ UNIT 24', 0, 0, 0, 0, 0),
-       ('FOIL', 0, 0, 0, 0, 0),
-       ('EDGEBANDING', 0, 0, 0, 0, 0),
-       ('PRINT', 0, 0, 0, 0, 0),
-       ('3DPRINT', 0, 0, 0, 0, 0);
+VALUES ('BEAMSAW', 'CNC', 0, 0, 0, 0, 0),
+       ('MULTI PRO', 'PROFILER', 600, 900, 4500, 600, 4500),
+       ('1525', 'PROFILER', 600, 900, 4500, 600, 4500),
+       ('MINI PRO', 'PROFILER', 600, 900, 4500, 600, 4500),
+       ('MORBIDELLI', 'CNC', 600, 900, 4500, 600, 4500),
+       ('ANDERSON', 'CNC', 600, 900, 4500, 600, 4500),
+       ('LOGIC', 'LOGIC', 0, 0, 0, 0, 0),
+       ('SPINDLE', 'SPINDLE', 0, 0, 0, 0, 0),
+       ('DENIBBING', 'DENIBBING', 0, 0, 0, 0, 0),
+       ('MEZZ UNIT 24', 'MEZZ UNIT 24', 0, 0, 0, 0, 0),
+       ('FOIL', 'FOIL', 0, 0, 0, 0, 0),
+       ('EDGEBANDING', 'EDGEBANDING', 0, 0, 0, 0, 0),
+       ('PRINT', 'PRINT', 0, 0, 0, 0, 0),
+       ('3DPRINT', '3DPRINT', 0, 0, 0, 0, 0);
 
 CREATE TABLE product_machines
 (
     id               SERIAL PRIMARY KEY,
     product_id       INTEGER NOT NULL,
     step_number      INTEGER NOT NULL,
+    machine_option   INTEGER NOT NULL DEFAULT 1,
     machine_id       INTEGER NOT NULL,
     seconds_per_unit INTEGER NOT NULL,
     seconds_per_pack INTEGER NOT NULL,
 
-    UNIQUE (product_id, step_number)
+    UNIQUE (product_id, step_number, machine_id),
+    UNIQUE (product_id, step_number, machine_option)
 );
 
 CREATE TABLE phase

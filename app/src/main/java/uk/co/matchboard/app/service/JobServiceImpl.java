@@ -628,15 +628,10 @@ public class JobServiceImpl implements JobService {
 
     @Override
     public OptionalResult<JobWithOnePart> createPallet(int jobId, int jobPartId, String pallet) {
-        return createPallet(jobId, jobPartId, _ -> pallet);
+        return createPalletWithNameProvider(jobId, jobPartId, _ -> pallet);
     }
 
-    @Override
-    public OptionalResult<JobWithOnePart> createNextPallet(int jobId, int jobPartId) {
-        return createPallet(jobId, jobPartId, this::getNextPalletName);
-    }
-
-    private OptionalResult<JobWithOnePart> createPallet(int jobId, int jobPartId,
+    private OptionalResult<JobWithOnePart> createPalletWithNameProvider(int jobId, int jobPartId,
             Function<JobWithOnePart, String> palletNameProvider) {
         OptionalResult<JobWithOnePart> result = databaseService.getJobWithOnePart(jobId, jobPartId, null, null)
                 .flatMap(existingJob -> {
@@ -661,6 +656,11 @@ public class JobServiceImpl implements JobService {
             return job;
         }, _ -> null, () -> null);
         return result;
+    }
+
+    @Override
+    public OptionalResult<JobWithOnePart> createNextPallet(int jobId, int jobPartId) {
+        return createPalletWithNameProvider(jobId, jobPartId, this::getNextPalletName);
     }
 
     private String getInitialPalletName(CreateScheduledJobPart jobPart) {

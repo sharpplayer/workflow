@@ -1,6 +1,7 @@
 package uk.co.matchboard.app.model.product;
 
-public record ProductMachine(int id, String name, int secondsPerUnit, int setupPerPack) {
+public record ProductMachine(int id, String name, int stepNumber, int machineOption,
+                             int secondsPerUnit, int setupPerPack) {
 
     public boolean equalsWithoutId(ProductMachine other) {
         if (this == other) {
@@ -10,7 +11,10 @@ public record ProductMachine(int id, String name, int secondsPerUnit, int setupP
             return false;
         }
 
-        return this.secondsPerUnit == other.secondsPerUnit
+        return this.stepNumber == other.stepNumber
+                && this.machineOption == other.machineOption
+                && this.secondsPerUnit == other.secondsPerUnit
+                && this.setupPerPack == other.setupPerPack
                 && java.util.Objects.equals(this.name, other.name);
     }
 }

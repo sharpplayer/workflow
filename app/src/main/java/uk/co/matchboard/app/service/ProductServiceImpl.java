@@ -5,12 +5,12 @@ import static uk.co.matchboard.app.service.ConfigurationServiceImpl.BOOLEANS;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
 import uk.co.matchboard.app.exception.BadValueException;
@@ -39,9 +39,9 @@ public class ProductServiceImpl implements ProductService {
     public static final Product EXAMPLE_PRODUCT = new Product(0, "prod", "sage", 1234, 567, 8,
             "pitch", "edge", "finish",
             "profile", "material", "owner", 12,
-            List.of(new ProductMachine(1, "machine1", 60, 10),
-                    new ProductMachine(2, "machine2", 120, 10),
-                    new ProductMachine(3, "machine3", 180, 10)), 80, false, true);
+            List.of(new ProductMachine(1, "machine1", 1, 1, 60, 10),
+                    new ProductMachine(2, "machine2", 2, 1, 120, 10),
+                    new ProductMachine(3, "machine3", 3, 1, 180, 10)), 80, false, true);
 
     public static final Integer USAGE_FROM_CALL_OFF = 1;
     public static final Integer USAGE_TO_CALL_OFF = 2;
@@ -85,11 +85,11 @@ public class ProductServiceImpl implements ProductService {
                     return databaseService.getAllMachines()
                             .flatMap(machines -> Result.sequence(sageList.stream()
                                     .map(sage -> {
-                                        Set<String> machineSet = machines.stream()
-                                                .map(Machine::name)
-                                                .collect(Collectors.toCollection(HashSet::new));
+                                        Map<String, String> machineGroups = machines.stream()
+                                                .collect(Collectors.toMap(Machine::name,
+                                                        Machine::group));
                                         Product existing = dbMap.get(sage.number());
-                                        Result<Product> expected = createProduct(sage, machineSet);
+                                        Result<Product> expected = createProduct(sage, machineGroups);
 
                                         if (existing != null) {
                                             return expected.flatMap(e -> {
@@ -226,7 +226,7 @@ public class ProductServiceImpl implements ProductService {
                                 ex.getMessage()));
     }
 
-    private Result<Product> createProduct(SageProduct product, Set<String> machines) {
+    private Result<Product> createProduct(SageProduct product, Map<String, String> machineGroups) {
         var dims = product.dimensions().split("x");
         if (dims.length != 2) {
             return Result.failure(
@@ -265,10 +265,21 @@ public class ProductServiceImpl implements ProductService {
                 _ -> Collections.emptyList());
 
         if (configurationService.hasPossibleTypos(
-                productMachines.stream().map(ProductMachine::name).toList(), machines)) {
+                productMachines.stream().map(ProductMachine::name).toList(), machineGroups.keySet())) {
             return Result.failure(
                     new BadValueException(product.number(), "Machinery", product.machinery(),
                             "Possible typo in machinery"));
+        }
+        for (int stepNumber : productMachines.stream().map(ProductMachine::stepNumber).distinct().toList()) {
+            Set<String> groups = productMachines.stream()
+                    .filter(machine -> machine.stepNumber() == stepNumber)
+                    .map(machine -> machineGroups.get(machine.name()))
+                    .collect(Collectors.toSet());
+            if (groups.size() > 1) {
+                return Result.failure(
+                        new BadValueException(product.number(), "Machinery", product.machinery(),
+                                "OR machines must be in the same machine group"));
+            }
         }
 
         var lengthR = parseDimension(dims[0], "Length", product);
@@ -319,56 +330,70 @@ public class ProductServiceImpl implements ProductService {
     }
 
     private static Result<List<ProductMachine>> getProductMachines(SageProduct product) {
-        return Result.sequence(Arrays.stream(product.machinery().split(";"))
+        List<String> steps = Arrays.stream(product.machinery().split(";"))
                 .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .map(s -> {
-                    int open = s.indexOf('(');
-                    int close = s.indexOf(')');
+                .filter(s -> !s.isEmpty()).toList();
 
-                    if (open < 0 || close < 0 || close < open) {
-                        return Result.<ProductMachine>failure(
-                                new BadValueException(
-                                        product.number(),
-                                        "Machinery",
-                                        product.machinery(),
-                                        "Invalid format. Expected MACHINE(TIME_PER_UNIT|TIME_PER_PACK)"
-                                )
-                        );
-                    }
-
-                    String name = s.substring(0, open).trim();
-                    String inner = s.substring(open + 1, close).trim();
-
-                    String[] parts = inner.split("\\|");
-                    if (parts.length != 2) {
-                        return Result.<ProductMachine>failure(
-                                new BadValueException(
-                                        product.number(),
-                                        "Machinery",
-                                        product.machinery(),
-                                        "Expected TIME_PER_UNIT|TIME_PER_PACK"
-                                )
-                        );
-                    }
-
-                    try {
-                        int timePerUnit = Integer.parseInt(parts[0].trim());
-                        int timePerPack = Integer.parseInt(parts[1].trim());
-
-                        return Result.of(new ProductMachine(0, name, timePerUnit, timePerPack));
-                    } catch (NumberFormatException e) {
-                        return Result.<ProductMachine>failure(
-                                new BadValueException(
-                                        product.number(),
-                                        "Machinery",
-                                        product.machinery(),
-                                        "Invalid numeric values in machinery"
-                                )
-                        );
-                    }
+        return Result.sequence(IntStream.range(0, steps.size())
+                .boxed()
+                .flatMap(stepIndex -> {
+                    String step = steps.get(stepIndex);
+                    String[] options = step.split("(?i)\\s+OR\\s+");
+                    return IntStream.range(0, options.length)
+                            .mapToObj(optionIndex -> parseProductMachine(
+                                    product, options[optionIndex], stepIndex + 1, optionIndex + 1));
                 })
                 .toList());
+    }
+
+    private static Result<ProductMachine> parseProductMachine(SageProduct product, String raw,
+            int stepNumber, int machineOption) {
+        String s = raw.trim();
+        int open = s.indexOf('(');
+        int close = s.indexOf(')');
+
+        if (open < 0 || close < 0 || close < open) {
+            return Result.<ProductMachine>failure(
+                    new BadValueException(
+                            product.number(),
+                            "Machinery",
+                            product.machinery(),
+                            "Invalid format. Expected MACHINE(TIME_PER_UNIT|TIME_PER_PACK)"
+                    )
+            );
+        }
+
+        String name = s.substring(0, open).trim();
+        String inner = s.substring(open + 1, close).trim();
+
+        String[] parts = inner.split("\\|");
+        if (parts.length != 2) {
+            return Result.<ProductMachine>failure(
+                    new BadValueException(
+                            product.number(),
+                            "Machinery",
+                            product.machinery(),
+                            "Expected TIME_PER_UNIT|TIME_PER_PACK"
+                    )
+            );
+        }
+
+        try {
+            int timePerUnit = Integer.parseInt(parts[0].trim());
+            int timePerPack = Integer.parseInt(parts[1].trim());
+
+            return Result.of(new ProductMachine(0, name, stepNumber, machineOption,
+                    timePerUnit, timePerPack));
+        } catch (NumberFormatException e) {
+            return Result.<ProductMachine>failure(
+                    new BadValueException(
+                            product.number(),
+                            "Machinery",
+                            product.machinery(),
+                            "Invalid numeric values in machinery"
+                    )
+            );
+        }
     }
 
     private String deriveNameFrom(SageProduct product) {

@@ -122,7 +122,6 @@ import uk.co.matchboard.generated.tables.records.JobPartOperationRecord;
 import uk.co.matchboard.generated.tables.records.JobPartParamsRecord;
 import uk.co.matchboard.generated.tables.records.JobPartRecord;
 import uk.co.matchboard.generated.tables.records.JobRecord;
-import uk.co.matchboard.generated.tables.records.ProductMachinesRecord;
 import uk.co.matchboard.generated.tables.records.ProductsRecord;
 import uk.co.matchboard.generated.tables.records.UsersRecord;
 
@@ -134,6 +133,10 @@ public class DatabaseServiceImpl implements DatabaseService {
             field(name("first_off_job_qc"), Boolean.class);
     private static final Field<Boolean> OLD_FIRST_OFF_JOB_QC =
             field(name("old_first_off_job_qc"), Boolean.class);
+    private static final Field<String> MACHINE_GROUP =
+            field(name("group"), String.class);
+    private static final Field<Integer> PRODUCT_MACHINE_OPTION =
+            field(name("machine_option"), Integer.class);
     private static LinkedHashMap<Integer, Machine> MACHINES_BY_ID;
 
     private static LinkedHashMap<Integer, Customer> CUSTOMERS_MAP;
@@ -247,12 +250,16 @@ public class DatabaseServiceImpl implements DatabaseService {
     @NonNull
     private static Product getProduct(ProductsRecord rec, DSLContext dsl) {
         List<ProductMachine> machinery = dsl.select(MACHINES.ID, MACHINES.NAME,
+                        PRODUCT_MACHINES.STEP_NUMBER, PRODUCT_MACHINE_OPTION,
                         PRODUCT_MACHINES.SECONDS_PER_UNIT, PRODUCT_MACHINES.SECONDS_PER_PACK)
                 .from(PRODUCT_MACHINES)
                 .join(MACHINES).on(MACHINES.ID.eq(PRODUCT_MACHINES.MACHINE_ID))
                 .where(PRODUCT_MACHINES.PRODUCT_ID.eq(rec.getId()))
-                .orderBy(PRODUCT_MACHINES.STEP_NUMBER.asc())
+                .orderBy(PRODUCT_MACHINES.STEP_NUMBER.asc(), PRODUCT_MACHINE_OPTION.asc(),
+                        PRODUCT_MACHINES.ID.asc())
                 .fetch(r -> new ProductMachine(r.get(MACHINES.ID), r.get(MACHINES.NAME),
+                        r.get(PRODUCT_MACHINES.STEP_NUMBER),
+                        r.get(PRODUCT_MACHINE_OPTION),
                         r.get(PRODUCT_MACHINES.SECONDS_PER_UNIT),
                         r.get(PRODUCT_MACHINES.SECONDS_PER_PACK)));
 
@@ -390,6 +397,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     if (machineId == null) {
                         machineId = dsl.insertInto(MACHINES)
                                 .set(MACHINES.NAME, machineName)
+                                .set(MACHINE_GROUP, machineName)
                                 .returning(MACHINES.ID)
                                 .fetchOne(MACHINES.ID);
 
@@ -401,7 +409,8 @@ public class DatabaseServiceImpl implements DatabaseService {
 
                     dsl.insertInto(PRODUCT_MACHINES)
                             .set(PRODUCT_MACHINES.PRODUCT_ID, productId)
-                            .set(PRODUCT_MACHINES.STEP_NUMBER, i + 1)
+                            .set(PRODUCT_MACHINES.STEP_NUMBER, machinery.get(i).stepNumber())
+                            .set(PRODUCT_MACHINE_OPTION, machinery.get(i).machineOption())
                             .set(PRODUCT_MACHINES.MACHINE_ID, machineId)
                             .set(PRODUCT_MACHINES.SECONDS_PER_UNIT, machinery.get(i)
                                     .secondsPerUnit())
@@ -445,8 +454,19 @@ public class DatabaseServiceImpl implements DatabaseService {
     @Override
     public Result<Machine> updateMachine(int id, Machine machine) {
         return TryUtils.tryCatch(() -> {
+            String machineGroup = machine.group();
+            if (machineGroup == null || machineGroup.isBlank()) {
+                machineGroup = outerDsl.select(MACHINE_GROUP)
+                        .from(MACHINES)
+                        .where(MACHINES.ID.eq(id))
+                        .fetchOne(MACHINE_GROUP);
+            }
+            if (machineGroup == null || machineGroup.isBlank()) {
+                machineGroup = machine.name();
+            }
             int updated = outerDsl.update(MACHINES)
                     .set(MACHINES.NAME, machine.name())
+                    .set(MACHINE_GROUP, machineGroup)
                     .set(MACHINES.THICKNESS_SETUP, machine.thicknessSetup())
                     .set(MACHINES.EDGE_SETUP, machine.edgeSetup())
                     .set(MACHINES.PITCH_SETUP, machine.pitchSetup())
@@ -464,6 +484,7 @@ public class DatabaseServiceImpl implements DatabaseService {
             return new Machine(
                     id,
                     machine.name(),
+                    machineGroup,
                     machine.thicknessSetup(),
                     machine.edgeSetup(),
                     machine.pitchSetup(),
@@ -807,7 +828,7 @@ public class DatabaseServiceImpl implements DatabaseService {
         return TryUtils.tryCatch(() ->
                 outerDsl.transactionResult(configuration -> {
                     DSLContext dsl = configuration.dsl();
-                    OffsetDateTime now = OffsetDateTime.now();
+                    final OffsetDateTime now = OffsetDateTime.now();
                     String pallet = normalizePallet(rawPallet);
 
                     if (pallet.isEmpty()) {
@@ -1249,6 +1270,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                         if (machineId == null) {
                             machineId = dsl.insertInto(MACHINES)
                                     .set(MACHINES.NAME, machine.name())
+                                    .set(MACHINE_GROUP, machine.name())
                                     .returning(MACHINES.ID)
                                     .fetchOne(MACHINES.ID);
                             if (machineId == null) {
@@ -1259,7 +1281,8 @@ public class DatabaseServiceImpl implements DatabaseService {
 
                         dsl.insertInto(PRODUCT_MACHINES)
                                 .set(PRODUCT_MACHINES.PRODUCT_ID, product.id())
-                                .set(PRODUCT_MACHINES.STEP_NUMBER, i + 1)
+                                .set(PRODUCT_MACHINES.STEP_NUMBER, machine.stepNumber())
+                                .set(PRODUCT_MACHINE_OPTION, machine.machineOption())
                                 .set(PRODUCT_MACHINES.MACHINE_ID, machineId)
                                 .set(PRODUCT_MACHINES.SECONDS_PER_UNIT, machine.secondsPerUnit())
                                 .set(PRODUCT_MACHINES.SECONDS_PER_PACK, machine.setupPerPack())
@@ -1738,6 +1761,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                             record -> new Machine(
                                     record.get(MACHINES.ID),
                                     record.get(MACHINES.NAME),
+                                    record.get(MACHINE_GROUP),
                                     record.get(MACHINES.THICKNESS_SETUP),
                                     record.get(MACHINES.EDGE_SETUP),
                                     record.get(MACHINES.PITCH_SETUP),
@@ -2291,13 +2315,13 @@ public class DatabaseServiceImpl implements DatabaseService {
                         .count();
 
                 if (count == 0) {
-                    String phaseName = getPhaseName(innerDsl, crossJobPhaseId);
+                    String phaseName = getPhaseNameInTransaction(innerDsl, crossJobPhaseId);
                     throw new DataException(
                             "Cross job phase '" + phaseName + "' must exist on every job part");
                 }
 
                 if (count > 1) {
-                    String phaseName = getPhaseName(innerDsl, crossJobPhaseId);
+                    String phaseName = getPhaseNameInTransaction(innerDsl, crossJobPhaseId);
                     throw new DataException(
                             "Cross job phase '" + phaseName + "' appears more than once on part "
                                     + partNumber);
@@ -2328,7 +2352,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                 .fetch(PHASE.ID));
     }
 
-    private static String getPhaseName(DSLContext innerDsl, int phaseId) {
+    private static String getPhaseNameInTransaction(DSLContext innerDsl, int phaseId) {
         String phaseName = innerDsl
                 .select(PHASE.DESCRIPTION)
                 .from(PHASE)
@@ -2497,11 +2521,20 @@ public class DatabaseServiceImpl implements DatabaseService {
     private static List<SchedulableJobPart> getSchedulableJobPart(Record jobPartRecord,
             DSLContext innerDsl) {
 
-        List<ProductMachinesRecord> machines = innerDsl.selectFrom(PRODUCT_MACHINES)
+        var machines = innerDsl.select(PRODUCT_MACHINES.ID, PRODUCT_MACHINES.PRODUCT_ID,
+                        PRODUCT_MACHINES.STEP_NUMBER, PRODUCT_MACHINES.MACHINE_ID,
+                        PRODUCT_MACHINE_OPTION, PRODUCT_MACHINES.SECONDS_PER_UNIT,
+                        PRODUCT_MACHINES.SECONDS_PER_PACK)
+                .from(PRODUCT_MACHINES)
                 .where(PRODUCT_MACHINES.PRODUCT_ID.eq(
                         jobPartRecord.get(PRODUCT_MACHINES.PRODUCT_ID)))
-                .orderBy(PRODUCT_MACHINES.STEP_NUMBER.asc())
+                .orderBy(PRODUCT_MACHINES.STEP_NUMBER.asc(), PRODUCT_MACHINE_OPTION.asc(),
+                        PRODUCT_MACHINES.ID.asc())
                 .fetch();
+        int stepCount = machines.stream()
+                .map(machine -> machine.get(PRODUCT_MACHINES.STEP_NUMBER))
+                .collect(Collectors.toSet())
+                .size();
 
         return IntStream.range(0, machines.size())
                 .mapToObj(index -> new SchedulableJobPart(
@@ -2510,9 +2543,9 @@ public class DatabaseServiceImpl implements DatabaseService {
                         jobPartRecord.get(JOB.NUMBER),
                         jobPartRecord.get(PRODUCTS.NAME),
                         jobPartRecord.get(PRODUCTS.OLD_NAME),
-                        machines.get(index).getMachineId(),
+                        machines.get(index).get(PRODUCT_MACHINES.MACHINE_ID),
                         jobPartRecord.get(JOB_PART.QUANTITY),
-                        index + 1,
+                        machines.get(index).get(PRODUCT_MACHINES.STEP_NUMBER),
                         jobPartRecord.get(PRODUCTS.LENGTH),
                         jobPartRecord.get(PRODUCTS.WIDTH),
                         jobPartRecord.get(PRODUCTS.THICKNESS),
@@ -2524,12 +2557,12 @@ public class DatabaseServiceImpl implements DatabaseService {
                         jobPartRecord.get(JOB_PART.PART_NUMBER),
                         jobPartRecord.get(JOB.PARTS),
                         jobPartRecord.get(JOB.DUE),
-                        machines.get(index).getSecondsPerUnit() * jobPartRecord.get(
+                        machines.get(index).get(PRODUCT_MACHINES.SECONDS_PER_UNIT) * jobPartRecord.get(
                                 JOB_PART.QUANTITY),
-                        machines.get(index).getSecondsPerPack() * (jobPartRecord.get(
+                        machines.get(index).get(PRODUCT_MACHINES.SECONDS_PER_PACK) * (jobPartRecord.get(
                                 JOB_PART.QUANTITY)
                                 / jobPartRecord.get(PRODUCTS.PACK_SIZE) + 1),
-                        machines.size(),
+                        stepCount,
                         jobPartRecord.get(JOB_PART.PRODUCT_ID)
                 )).toList();
     }
@@ -3072,6 +3105,13 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 : innerDsl.selectFrom(JOB_PART_OPERATION)
                                         .where(JOB_PART_OPERATION.ID.in(existingOperationIds))
                                         .fetchMap(JOB_PART_OPERATION.ID);
+                Set<String> newOperationSteps = new HashSet<>();
+                Map<Integer, Set<Integer>> selectedMachinesByJobPart = jobPartIds.stream()
+                        .filter(jobPart -> jobPart.operationId() == null)
+                        .collect(Collectors.groupingBy(
+                                CreateScheduledJobPart::jobPartId,
+                                Collectors.mapping(CreateScheduledJobPart::machineId,
+                                        Collectors.toSet())));
 
                 if (!existingOperationIds.isEmpty()) {
                     innerDsl.update(JOB_PART_OPERATION)
@@ -3083,6 +3123,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                 for (CreateScheduledJobPart jobPart : jobPartIds) {
                     updatedJobs.add(jobPart.jobId());
                     position += 100;
+
+                    validateScheduledProductMachine(jobPart, innerDsl, newOperationSteps);
 
                     if (jobPart.operationId() != null) {
                         updateScheduleItem(jobPart, innerDsl, position, delayedByUserId,
@@ -3125,9 +3167,13 @@ public class DatabaseServiceImpl implements DatabaseService {
 
                             final List<Integer> machines;
                             if ((usage & ProductServiceImpl.USAGE_PER_MACHINE) > 0) {
-                                machines = product.machinery().stream()
-                                        .map(ProductMachine::id)
-                                        .filter(id -> Arrays.asList(machineIds).contains(id))
+                                Set<Integer> selectedMachines = selectedMachinesByJobPart
+                                        .getOrDefault(jobPart.jobPartId(), Set.of());
+                                List<Integer> phaseMachineIds = Arrays.asList(machineIds);
+                                machines = selectedMachines.stream()
+                                        .filter(id -> machineIds.length == 0
+                                                || phaseMachineIds.contains(id))
+                                        .sorted()
                                         .toList();
                             } else {
                                 machines = Collections.singletonList(null);
@@ -3271,6 +3317,26 @@ public class DatabaseServiceImpl implements DatabaseService {
                 return true;
             });
         });
+    }
+
+    private static void validateScheduledProductMachine(CreateScheduledJobPart jobPart,
+            DSLContext innerDsl, Set<String> newOperationSteps) {
+        boolean machineAllowed = innerDsl.fetchExists(
+                innerDsl.selectOne()
+                        .from(PRODUCT_MACHINES)
+                        .where(PRODUCT_MACHINES.PRODUCT_ID.eq(jobPart.productId()))
+                        .and(PRODUCT_MACHINES.STEP_NUMBER.eq(jobPart.stepNumber()))
+                        .and(PRODUCT_MACHINES.MACHINE_ID.eq(jobPart.machineId()))
+        );
+
+        if (!machineAllowed) {
+            throw new DataException("Machine is not valid for this product step.");
+        }
+
+        if (jobPart.operationId() == null
+                && !newOperationSteps.add(jobPart.jobPartId() + ":" + jobPart.stepNumber())) {
+            throw new DataException("Only one machine can be scheduled for each product step.");
+        }
     }
 
     private static void updateScheduleItem(CreateScheduledJobPart jobPart, DSLContext innerDsl,

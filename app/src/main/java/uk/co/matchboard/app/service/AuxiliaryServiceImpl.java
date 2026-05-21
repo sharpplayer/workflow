@@ -73,6 +73,7 @@ public class AuxiliaryServiceImpl implements AuxiliaryService {
         return databaseService.updateMachine(id, new Machine(
                 id,
                 machine.name().trim(),
+                machine.group(),
                 machine.thicknessSetup(),
                 machine.edgeSetup(),
                 machine.pitchSetup(),

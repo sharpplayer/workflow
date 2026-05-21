@@ -97,7 +97,7 @@ public class ConfigurationServiceImpl implements ConfigurationService {
         return validateConfig(normalized)
                 .flatMap(_ -> databaseService.findConfig(normalizedCurrentName).fold(
                         _ -> validateTargetKey(normalizedCurrentName, normalized)
-                                .flatMap(__ -> databaseService.updateConfig(
+                                .flatMap(_ -> databaseService.updateConfig(
                                         normalizedCurrentName, normalized)),
                         Result::failure,
                         () -> Result.failure(new UnknownConfigException(normalizedCurrentName))
