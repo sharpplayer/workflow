@@ -103,7 +103,10 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
             <th class="wrap-heading">Actual End</th>
             <th>Variance</th>
             <th>Status</th>
-            <th>Reschedule</th>
+
+            @if (showRescheduleColumn()) {
+              <th>Reschedule</th>
+            }
           </tr>
         </thead>
 
@@ -124,7 +127,7 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
             @for (job of jobs(); track job.operationId) {
               <tr>
                 <td>
-                  <span class="due-date-badge" [ngClass]="getDueClass(job.dueDate)">
+                  <span class="due-date-badge" [ngClass]="getDueClass(job)">
                     {{ formatUkDate(job.dueDate) }}
                   </span>
                 </td>
@@ -223,16 +226,19 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                 </td>
 
                 <td>{{ getStatus(job.status) }}</td>
-                <td>
-                  <button
-                    type="button"
-                    class="reschedule-button"
-                    [disabled]="unlockingReschedule() || !canRequestReschedule(job)"
-                    (click)="unlockReschedule(job)"
-                  >
-                    {{ unlockingReschedule() ? 'Unlocking...' : 'Reschedule' }}
-                  </button>
-                </td>
+
+                @if (showRescheduleColumn()) {
+                  <td>
+                    <button
+                      type="button"
+                      class="reschedule-button"
+                      [disabled]="unlockingReschedule() || !canRequestReschedule(job)"
+                      (click)="unlockReschedule(job)"
+                    >
+                      {{ unlockingReschedule() ? 'Unlocking...' : 'Reschedule' }}
+                    </button>
+                  </td>
+                }
               </tr>
             }
           }
@@ -279,6 +285,8 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   machineId = input<number | null>(null);
   date = input<string | null>(null);
   machineName = input<string | null>(null);
+  showActionColumns = input(true);
+  compareDueDateToCompletion = input(false);
 
   private deviceService = inject(DeviceService);
   private jobService = inject(JobService);
@@ -324,15 +332,22 @@ export class ScheduleListComponent implements OnInit, OnChanges {
   }
 
   showRpiColumn(): boolean {
-    return this.jobs().some(job => job.stepNumber === 1);
+    return this.showActionColumns() && this.jobs().some(job => job.stepNumber === 1);
   }
 
   showFirstOffColumn(): boolean {
     return this.jobs().some(job => job.firstOffParamId != null);
   }
 
+  showRescheduleColumn(): boolean {
+    return this.showActionColumns();
+  }
+
   getColumnCount(): number {
-    return 19 + (this.showFirstOffColumn() ? 1 : 0) + (this.showRpiColumn() ? 1 : 0);
+    return 17
+      + (this.showFirstOffColumn() ? 1 : 0)
+      + (this.showRpiColumn() ? 1 : 0)
+      + (this.showRescheduleColumn() ? 1 : 0);
   }
 
   onRpiChange(value: string): void {
@@ -664,7 +679,12 @@ export class ScheduleListComponent implements OnInit, OnChanges {
     return parsed.isValid() ? parsed.format('HH:mm') : '';
   }
 
-  getDueClass(value: string | null): string {
+  getDueClass(job: ScheduledJobPartView): string {
+    if (this.compareDueDateToCompletion()) {
+      return this.getCompletionDueClass(job);
+    }
+
+    const value = job.dueDate;
     if (!value) return '';
 
     const date = moment.parseZone(value).startOf('day');
@@ -672,6 +692,18 @@ export class ScheduleListComponent implements OnInit, OnChanges {
 
     if (date.isBefore(today)) return 'due-past';
     if (date.isSame(today)) return 'due-today';
+    return 'due-future';
+  }
+
+  private getCompletionDueClass(job: ScheduledJobPartView): string {
+    const dueDate = moment.parseZone(job.dueDate);
+    if (!dueDate.isValid()) return '';
+
+    const completionDate = job.completedAt ? moment.parseZone(job.completedAt) : moment();
+    if (!completionDate.isValid()) return '';
+
+    if (completionDate.isAfter(dueDate)) return 'due-past';
+    if (completionDate.isSame(dueDate)) return 'due-today';
     return 'due-future';
   }
 

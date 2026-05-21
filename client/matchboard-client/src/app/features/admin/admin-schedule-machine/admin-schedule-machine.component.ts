@@ -12,6 +12,8 @@ import { ScheduleListComponent } from '../../job/schedule-list/schedule-list.com
       [machineId]="machineId()"
       [date]="scheduleDate()"
       [machineName]="machineName()"
+      [showActionColumns]="false"
+      [compareDueDateToCompletion]="true"
     />
   `
 })

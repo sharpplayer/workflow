@@ -66,9 +66,9 @@ type AdminRouteData = {
         <aside class="admin-sidebar">
           <a routerLink="jobs" routerLinkActive="active">Jobs</a>
           <a routerLink="schedule" routerLinkActive="active">Schedule</a>
+          <a routerLink="analytics" routerLinkActive="active">Analytics</a>
           <a routerLink="products" routerLinkActive="active">Products</a>
           <a routerLink="users" routerLinkActive="active">Users</a>
-          <a routerLink="analytics" routerLinkActive="active">Analytics</a>
           <a routerLink="config" routerLinkActive="active">Config</a>
         </aside>
 

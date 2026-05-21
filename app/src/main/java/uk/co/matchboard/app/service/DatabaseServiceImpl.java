@@ -2751,6 +2751,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .select(
                             JOB.ID,
                             JOB.DUE,
+                            JOB.COMPLETED_AT,
                             JOB.NUMBER,
                             JOB_PART.PART_NUMBER,
                             JOB.PARTS,
@@ -2810,7 +2811,9 @@ public class DatabaseServiceImpl implements DatabaseService {
             Record rec) {
         return new ScheduledJobPartView(
                 rec.get(JOB_PART_OPERATION.ID),
-                rec.get(JOB.DUE), rec.get(JOB.NUMBER),
+                rec.get(JOB.DUE),
+                rec.get(JOB.COMPLETED_AT),
+                rec.get(JOB.NUMBER),
                 rec.get(JOB_PART.PART_NUMBER),
                 rec.get(JOB.PARTS),
                 rec.get(PRODUCTS.NAME),

@@ -268,6 +268,7 @@ export enum ParamStatus {
 export interface ScheduledJobPartView {
   operationId: number;
   dueDate: string;          // ISO datetime (OffsetDateTime)
+  completedAt: string | null;
   jobNumber: number;
   partNumber: number;
   jobParts: number;

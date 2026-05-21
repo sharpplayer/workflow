@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 public record ScheduledJobPartView(
         int operationId,
         OffsetDateTime dueDate,
+        OffsetDateTime completedAt,
         long jobNumber,
         int partNumber,
         int jobParts,
