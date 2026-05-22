@@ -8,6 +8,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import uk.co.matchboard.app.functional.Result;
 import uk.co.matchboard.app.functional.TryUtils;
@@ -57,7 +58,7 @@ public class SageInterfaceServiceImpl implements SageInterfaceService {
                         Result<List<SageProduct>> result = configService.getConfigMap("PRODUCTCSV")
                                 .flatMapTry(headerMapping ->
                                         Result.sequence(it.readAll().stream()
-                                                .map(row -> SageProduct.fromMap(row, headerMapping))
+                                                .map(row -> SageProduct.fromMap(normalizeHeaders(row), headerMapping))
                                                 .toList()));
 
                         result.ifSuccess(products -> {
@@ -96,7 +97,7 @@ public class SageInterfaceServiceImpl implements SageInterfaceService {
                                         "CUSTOMERCSV")
                                 .flatMapTry(headerMapping ->
                                         Result.sequence(it.readAll().stream()
-                                                .map(row -> SageCustomer.fromMap(row,
+                                                .map(row -> SageCustomer.fromMap(normalizeHeaders(row),
                                                         headerMapping))
                                                 .toList()));
 
@@ -109,5 +110,13 @@ public class SageInterfaceServiceImpl implements SageInterfaceService {
                         return result;
                     }
                 }));
+    }
+
+    private static Map<String, String> normalizeHeaders(Map<String, String> row) {
+        return row.entrySet().stream()
+                .collect(Collectors.toMap(
+                        entry -> entry.getKey().trim(),
+                        Map.Entry::getValue
+                ));
     }
 }

@@ -152,7 +152,8 @@
 .signoff-operator-button,
 .check-review__btn,
 .wastage-btn,
-.photo-button {
+.photo-button,
+.select-refresh-button {
   border: 0;
   background: transparent;
   color: inherit;
@@ -166,27 +167,31 @@
 
 .signoff-operator-button:hover:not(:disabled),
 .check-review__btn:hover:not(:disabled),
-.photo-button:hover:not(:disabled) {
+.photo-button:hover:not(:disabled),
+.select-refresh-button:hover:not(:disabled) {
   background: rgba(0, 0, 0, 0.05);
 }
 
 .signoff-operator-button:active:not(:disabled),
 .check-review__btn:active:not(:disabled),
-.photo-button:active:not(:disabled) {
+.photo-button:active:not(:disabled),
+.select-refresh-button:active:not(:disabled) {
   background: rgba(0, 0, 0, 0.1);
 }
 
 .signoff-operator-button:focus,
 .check-review__btn:focus,
 .wastage-btn:focus,
-.photo-button:focus {
+.photo-button:focus,
+.select-refresh-button:focus {
   outline: none;
 }
 
 .signoff-operator-button:focus-visible,
 .check-review__btn:focus-visible,
 .wastage-btn:focus-visible,
-.photo-button:focus-visible {
+.photo-button:focus-visible,
+.select-refresh-button:focus-visible {
   outline: 2px solid rgba(0, 0, 0, 0.25);
   outline-offset: -2px;
 }
@@ -194,7 +199,8 @@
 .signoff-operator-button:disabled,
 .check-review__btn:disabled,
 .wastage-btn:disabled,
-.photo-button:disabled {
+.photo-button:disabled,
+.select-refresh-button:disabled {
   cursor: default;
   opacity: 0.55;
 }
@@ -420,6 +426,17 @@
 
 .param-select {
   width: 100%;
+}
+
+.select-refresh-button {
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  min-height: var(--cell-min-height);
+  border: 1px solid var(--colour-neutral-border);
+  border-radius: 4px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .colour-box {

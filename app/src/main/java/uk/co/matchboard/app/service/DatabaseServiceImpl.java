@@ -810,6 +810,48 @@ public class DatabaseServiceImpl implements DatabaseService {
         return new RpiPacks(rpi, rpi + "R", rpi + "L");
     }
 
+    @Override
+    public Result<List<String>> findRpis(int partParamId) {
+        return TryUtils.tryCatch(() -> {
+            Integer jobPartId = outerDsl.select(JOB_PART_PHASES.JOB_PART_ID)
+                    .from(JOB_PART_PARAMS)
+                    .join(JOB_PART_PHASES)
+                    .on(JOB_PART_PHASES.ID.eq(JOB_PART_PARAMS.JOB_PART_PHASE_ID))
+                    .where(JOB_PART_PARAMS.ID.eq(partParamId))
+                    .fetchOne(JOB_PART_PHASES.JOB_PART_ID);
+
+            if (jobPartId == null) {
+                throw new DataException("Unknown job part parameter: " + partParamId);
+            }
+
+            return outerDsl.selectDistinct(JOB_PART_PARAMS.PACK)
+                    .from(JOB_PART_PARAMS)
+                    .join(JOB_PART_PHASES)
+                    .on(JOB_PART_PHASES.ID.eq(JOB_PART_PARAMS.JOB_PART_PHASE_ID))
+                    .join(PHASE)
+                    .on(PHASE.ID.eq(JOB_PART_PHASES.PHASE_ID))
+                    .where(JOB_PART_PHASES.JOB_PART_ID.eq(jobPartId))
+                    .and(PHASE.USAGE.bitAnd(ProductServiceImpl.USAGE_PER_RPI).gt(0))
+                    .and(JOB_PART_PARAMS.PACK.isNotNull())
+                    .fetch(JOB_PART_PARAMS.PACK)
+                    .stream()
+                    .map(DatabaseServiceImpl::normalizeRpiPack)
+                    .filter(pack -> !pack.isBlank())
+                    .distinct()
+                    .sorted()
+                    .toList();
+        });
+    }
+
+    private static String normalizeRpiPack(String pack) {
+        String trimmed = pack == null ? "" : pack.trim();
+        if (trimmed.matches("\\d+[LR]")) {
+            return trimmed.substring(0, trimmed.length() - 1);
+        }
+
+        return trimmed;
+    }
+
     @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
             backoff = @Backoff(delay = 500, multiplier = 2.0))
     @Override
@@ -1235,6 +1277,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                         .set(PRODUCTS.RACK_TYPE, product.rackType())
                         .set(PRODUCTS.FINISH, product.finish())
                         .set(PRODUCTS.PACK_SIZE, product.packSize())
+                        .set(PRODUCTS.FREE_ISSUE, product.freeIssue())
                         .set(PRODUCTS.ENABLED, product.enabled())
                         .where(PRODUCTS.ID.eq(product.id()))
                         .execute();

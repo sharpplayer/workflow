@@ -41,7 +41,9 @@ td {
 th.time-column,
 td.time-cell,
 th.date-column,
-td.date-cell {
+td.date-cell,
+th.rpi-column,
+td.rpi-column {
   width: 1%;
   padding-inline: 8px;
   white-space: nowrap;
@@ -174,6 +176,19 @@ tbody tr.selected {
 .rpi-input:focus {
   outline: none;
   border-color: #4a90e2;
+}
+
+.rpi-cell-button {
+  float: none;
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .modal-actions {

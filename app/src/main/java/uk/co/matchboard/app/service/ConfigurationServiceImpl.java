@@ -6,6 +6,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.commons.text.similarity.JaroWinklerSimilarity;
@@ -25,6 +27,8 @@ import uk.co.matchboard.app.model.product.Product;
 @Service
 public class ConfigurationServiceImpl implements ConfigurationService {
 
+    public static final String CONFIG_RPI = "RPI";
+    private static final Pattern RPI_CONFIG_PATTERN = Pattern.compile("^RPI\\((\\d+)\\)$");
     private static final double POSSIBLE_TYPO_THRESHOLD = 0.85;
     private static final double AUTO_MATCH_THRESHOLD = 0.92;
 
@@ -66,11 +70,33 @@ public class ConfigurationServiceImpl implements ConfigurationService {
 
     @Override
     public Result<ConfigResponse> getConfig(String config) {
+        if (config.startsWith(CONFIG_RPI)) {
+            return getRpiConfig(config);
+        }
+
         return databaseService.findConfig(config).fold(
                 this::convertItem,
                 Result::failure,
                 () -> Result.failure(new UnknownConfigException(config.toUpperCase())));
 
+    }
+
+    private Result<ConfigResponse> getRpiConfig(String config) {
+        Matcher matcher = RPI_CONFIG_PATTERN.matcher(config);
+        if (!matcher.matches()) {
+            return Result.failure(new InvalidConfigException(
+                    "RPI config must be in the format RPI(partParamId)."));
+        }
+
+        int partParamId = Integer.parseInt(matcher.group(1));
+        return databaseService.findRpis(partParamId)
+                .map(rpis -> new ConfigResponse(
+                        config,
+                        rpis.stream()
+                                .map(rpi -> new KeyValuePair(rpi, rpi))
+                                .toList(),
+                        "string[]"
+                ));
     }
 
     @Override

@@ -112,16 +112,6 @@ div[ng-reflect-ng-if="true"] {
   z-index: 1000;
 }
 
-.status-yes {
-  font-weight: bold;
-  color: #2d862d;
-}
-
-.status-no {
-  font-weight: bold;
-  color: #d9534f;
-}
-
 .error {
   margin-top: 1rem;
   padding: 10px 12px;

@@ -184,9 +184,11 @@ export interface LoggedOnOperator {
             [disabled]="selectLoading()"
             [ngModel]="displayValue()"
             (ngModelChange)="onSelectValueChange($event)">
-            <option value="" disabled>
-              {{ selectLoading() ? 'Loading...' : 'Select...' }}
-            </option>
+            @if (!isRpiUnavailable()) {
+              <option value="" disabled>
+                {{ selectLoading() ? 'Loading...' : 'Select...' }}
+              </option>
+            }
 
             @for (opt of selectOptions(); track opt.key) {
               <option [value]="opt.key">
@@ -194,6 +196,18 @@ export interface LoggedOnOperator {
               </option>
             }
           </select>
+
+          @if (isRpiSelect()) {
+            <button
+              type="button"
+              class="select-refresh-button"
+              aria-label="Refresh RPI options"
+              title="Refresh RPI options"
+              [disabled]="selectLoading()"
+              (click)="refreshSelectOptions()">
+              ↻
+            </button>
+          }
 
           @if (isColourSelect() && selectedColourValue(); as colour) {
             @if (!colour.startsWith('(')) {
@@ -280,6 +294,10 @@ export class JobPhaseParamComponent {
   readonly selectOptions = signal<ConfigItem[]>([]);
   readonly selectType = signal<string | null>(null);
   readonly selectLoading = signal(false);
+  private readonly unavailableOption: ConfigItem = {
+    key: '',
+    value: '(Not Available)'
+  };
 
   constructor() {
     effect(() => {
@@ -348,6 +366,18 @@ export class JobPhaseParamComponent {
 
   readonly isColourSelect = computed(() => {
     return this.selectType() === 'colour[]';
+  });
+
+  readonly isRpiSelect = computed(() => {
+    return (this.param().config ?? '').trim().toUpperCase() === 'RPI';
+  });
+
+  readonly isRpiUnavailable = computed(() => {
+    const options = this.selectOptions();
+    return this.isRpiSelect()
+      && !this.selectLoading()
+      && options.length === 1
+      && options[0].key === '';
   });
 
   readonly selectedColourValue = computed(() => {
@@ -467,10 +497,16 @@ export class JobPhaseParamComponent {
       if (paramConfig === 'OPERATOR') {
         paramConfig = paramConfig + '(' + this.machineName() + ')';
       }
+      else if (paramConfig === 'RPI') {
+        paramConfig = paramConfig + '(' + param.partParamId + ')';
+      }
 
       const list = await this.configService.getList(paramConfig);
+      const options = list.value ?? [];
 
-      this.selectOptions.set(list.value ?? []);
+      this.selectOptions.set(param.config === 'RPI' && options.length === 0
+        ? [this.unavailableOption]
+        : options);
       this.selectType.set(list.type);
     } catch (err) {
       console.error(`Failed to load list for ${paramConfig}`, err);
@@ -479,6 +515,14 @@ export class JobPhaseParamComponent {
     } finally {
       this.selectLoading.set(false);
     }
+  }
+
+  refreshSelectOptions(): void {
+    if (!this.isSelect() || this.selectLoading()) {
+      return;
+    }
+
+    void this.loadSelectOptions(this.param());
   }
 
   requestPhoto(): void {

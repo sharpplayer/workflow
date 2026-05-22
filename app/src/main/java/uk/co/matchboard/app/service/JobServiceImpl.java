@@ -21,6 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -99,8 +100,6 @@ public class JobServiceImpl implements JobService {
 
     private final RealtimeEventService realtimeEventService;
 
-    private final SessionService sessionService;
-
     private final UserService userService;
 
     private final Map<String, RescheduleUnlock> rescheduleUnlocks = new ConcurrentHashMap<>();
@@ -108,12 +107,10 @@ public class JobServiceImpl implements JobService {
     public JobServiceImpl(DatabaseService databaseService,
             ConfigurationService configurationService,
             RealtimeEventService realtimeEventService,
-            SessionService sessionService,
             UserService userService) {
         this.databaseService = databaseService;
         this.configurationService = configurationService;
         this.realtimeEventService = realtimeEventService;
-        this.sessionService = sessionService;
         this.userService = userService;
     }
 
@@ -226,7 +223,7 @@ public class JobServiceImpl implements JobService {
         Result<LocalDate> from = parseOptionalDate(fromDate);
         Result<LocalDate> to = parseOptionalDate(toDate);
 
-        return Result.combine(from, to, (f, t) -> new DateRange(f, t))
+        return Result.combine(from, to, DateRange::new)
                 .flatMap(range -> databaseService.getSchedules(range.from(), range.to(), limit))
                 .map(ScheduleViews::new);
     }
@@ -349,7 +346,7 @@ public class JobServiceImpl implements JobService {
             return List.of();
         }
 
-        return List.of(role.split(",")).stream()
+        return Stream.of(role.split(","))
                 .map(String::trim)
                 .filter(r -> !r.isEmpty())
                 .toList();

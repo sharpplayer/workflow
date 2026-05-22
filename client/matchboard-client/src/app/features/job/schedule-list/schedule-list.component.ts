@@ -98,7 +98,7 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
             }
 
             @if (showRpiColumn()) {
-              <th>New RPI</th>
+              <th class="rpi-column">RPI</th>
             }
             <th class="wrap-heading time-column">Actual End</th>
             <th>Variance</th>
@@ -198,14 +198,14 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                 }
 
                 @if (showRpiColumn()) {
-                  <td>
+                  <td class="rpi-column">
                     <button
                       type="button"
                       class="rpi-cell-button"
                       (click)="openRpiForm(job)"
                       [disabled]="getDisabledStatus(job.status, JobStatus.STARTED)"
                     >
-                      New RPI
+                      +
                     </button>
                   </td>
                 }

@@ -148,6 +148,8 @@ public interface DatabaseService {
 
     Result<Boolean> createRpi(JobWithOnePart jobWithOnePart, String rpi);
 
+    Result<List<String>> findRpis(int partParamId);
+
     Result<Boolean> createPallet(int jobId, String pallet,
             Function<PhaseParamEvaluatorInput, ConfigValuePair> evaluator);
 

@@ -58,8 +58,7 @@ interface ValidationErrorRow {
                                 <tr class="selected">
                                     <td>{{ product.name }}</td>
                                     <td>{{ product.oldName }}</td>
-                                    <td [class.status-yes]="product.enabled"
-                                        [class.status-no]="!product.enabled">{{ product.enabled ? 'Yes' : 'No' }}</td>
+                                    <td>{{ product.enabled ? 'Yes' : 'No' }}</td>
                                 </tr>
                             } @else {
                                 @for (product of filteredProducts(); track product.name) {
