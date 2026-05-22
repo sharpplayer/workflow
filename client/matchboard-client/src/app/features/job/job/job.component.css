@@ -21,7 +21,7 @@
 
 .job-content {
   position: fixed;
-  top: 21.75rem;
+  top: 20.5rem;
   right: 0;
   bottom: 0;
   left: 0;
@@ -36,21 +36,16 @@
 
 .job-summary-grid {
   display: grid;
-  grid-template-columns: 24rem 1fr;
+  grid-template-columns: minmax(14rem, 18rem) clamp(3.5rem, 6vw, 4.75rem) repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr)) minmax(3rem, auto);
 }
 
 .summary-main {
-  display: grid;
-  gap: 0.75rem;
+  display: contents;
 }
 
 .summary-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.summary-dimensions-row {
-  grid-template-columns: minmax(0, 1fr);
+  display: contents;
 }
 
 .field {
@@ -61,16 +56,22 @@
 }
 
 .job-ref-block {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: contents;
 }
 
 .job-ref-field {
-  grid-row: 1 / -1;
+  grid-column: 1;
+  grid-row: 1 / span 3;
 }
 
 .orientation-field {
   grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.dimensions-field {
+  grid-column: 2 / -1;
+  grid-row: 3;
 }
 
 .caption {
@@ -101,14 +102,21 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 100%;
+  flex: 1;
+  min-height: 0;
   padding: 0.5rem 0.6rem;
   border: 1px solid #fff;
   color: #ff2b2b;
-  font-size: clamp(3rem, 8vw, 6rem);
+  font-size: clamp(8rem, 18vw, 15rem);
   font-weight: 400;
   line-height: 1;
   text-align: center;
+}
+
+@media (orientation: landscape) {
+  .job-ref-value {
+    font-size: clamp(5rem, 16vh, 10rem);
+  }
 }
 
 .orientation-box {
@@ -116,18 +124,22 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: clamp(4rem, 7vw, 5.75rem);
-  min-height: 100%;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
   padding: 0.5rem 0.6rem;
   border: 1px solid #fff;
   color: #fff;
-  font-size: clamp(3rem, 8vw, 6rem);
+  font-size: clamp(2.5rem, 6vw, 4.75rem);
   font-weight: 700;
   line-height: 1;
 }
 
 .dimensions-value {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
   min-height: 0;
   font-size: 1.5rem;
 }
@@ -137,18 +149,31 @@
    ========================= */
 
 .product-details {
-  padding-top: 1rem;
+  padding-top: 0.15rem;
 }
 
 .details-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.details-grid .field {
+  height: 100%;
 }
 
 .details-full-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  align-items: end;
+  align-items: center;
+}
+
+.details-grid .value {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  background: #dbeafe;
 }
 
 /* =========================
@@ -157,11 +182,11 @@
 
 .job-top-actions {
   display: flex;
-  align-items: end;
+  align-items: center;
   justify-content: flex-end;
   gap: 0.75rem;
   height: 100%;
-  padding: 0 0 1px 1rem;
+  padding: 0 0 0 1rem;
   background: #fff;
 }
 
@@ -234,8 +259,12 @@ button:disabled {
   background: #18336e;
   color: #fff;
   font-size: 1rem;
-  font-weight: 700;
+  font-weight: 400;
   text-align: left;
+}
+
+.phase-title-label {
+  font-weight: 700;
 }
 
 .special-instruction-row th {

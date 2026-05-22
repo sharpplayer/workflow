@@ -283,6 +283,7 @@ export class AdminPhaseComponent implements OnInit {
   readonly USAGE_CROSS_JOB = 64;
   readonly USAGE_PER_PALLET = 128;
   readonly USAGE_FIRST_OFF = 256;
+  readonly USAGE_START_WITH_PREVIOUS_PHASE = 512;
 
   protected productService = inject(ProductService);
   protected configService = inject(ConfigService);
@@ -322,7 +323,8 @@ export class AdminPhaseComponent implements OnInit {
     { label: 'Per RPI Left/Right Phase', value: this.USAGE_PER_RPI_LEFT_RIGHT },
     { label: 'Cross Job Phase', value: this.USAGE_CROSS_JOB },
     { label: 'Per Pallet Phase', value: this.USAGE_PER_PALLET },
-    { label: 'First Off Phase', value: this.USAGE_FIRST_OFF }
+    { label: 'First Off Phase', value: this.USAGE_FIRST_OFF },
+    { label: 'Start With Previous Phase', value: this.USAGE_START_WITH_PREVIOUS_PHASE }
   ];
 
   ngOnInit(): void {

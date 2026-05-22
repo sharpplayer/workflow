@@ -108,10 +108,11 @@ CREATE INDEX idx_phase_param_phase_id_input_order
 -- 64 is cross job
 -- 128 is per pallet
 -- 256 is a first off phase
+-- 512 is a start with previous phase
 INSERT INTO phase (description, usage, machine_ids, enabled)
 VALUES ('Material Logistics', (1 | 2), '{}', TRUE),
        ('Manufacture: Start', (8 | 2), '{}', TRUE),
-       ('Manufacture: Setting Instructions', (8 | 2), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (
+       ('Manufacture: Setting Instructions', (8 | 2 | 512), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (
         ARRAY['MULTI PRO','1525','MINI PRO'])), TRUE),
        ('Manufacture: First Off', (256 | 8 | 2), ARRAY(SELECT m.id FROM machines m WHERE m.name = ANY (
         ARRAY['MULTI PRO','1525','MINI PRO','ANDERSON','MORBIDELLI','BEAMSAW'])), TRUE),
@@ -124,7 +125,7 @@ VALUES ('Material Logistics', (1 | 2), '{}', TRUE),
         ARRAY['MORBIDELLI'])), TRUE),
        ('Racking and Spraying', (1 | 2), '{}', TRUE),
        ('Drying', (1 | 2), '{}', TRUE),
-       ('Stacking and Strapping', (1 | 2 | 16), '{}', TRUE),
+       ('Stacking and Strapping', (1 | 2 | 16 | 512), '{}', TRUE),
        ('Palletising and Shrinkwrap', (1 | 64 | 128), '{}', TRUE),
        ('Bearers, Labels, Shrinkwrap', (1 | 64 | 128), '{}', TRUE),
        ('Storage', (1 | 64), '{}', TRUE),
@@ -196,10 +197,10 @@ FROM phase p
                       ('Manufacture: First Off QC Inspection (Multiple Operative)', 'Signature',
                        'SIGN(INSPECTOR)', 3,
                        12),
-                      ('RPI Data and QC Inspection', 'Quantity', 'int', 3, 1),
-                      ('RPI Data and QC Inspection', 'Parallel', 'boolean', 3, 2),
+                      ('RPI Data and QC Inspection', 'Qty.', 'int', 3, 1),
+                      ('RPI Data and QC Inspection', 'Par.', 'boolean', 3, 2),
                       ('RPI Data and QC Inspection', 'Finish', 'SMOOTHNESS', 3, 3),
-                      ('RPI Data and QC Inspection', 'Equidistant Spacings', 'boolean', 3, 4),
+                      ('RPI Data and QC Inspection', 'Equal Spacing', 'boolean', 3, 4),
                       ('RPI Data and QC Inspection', 'Width', 'float', 3, 5),
                       ('RPI Data and QC Inspection', 'Left', 'float', 3, 6),
                       ('RPI Data and QC Inspection', 'Centre', 'float', 3, 7),

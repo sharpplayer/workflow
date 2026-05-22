@@ -1697,37 +1697,21 @@ public class DatabaseServiceImpl implements DatabaseService {
         }
 
         Integer checkPhase = nextJobPartPhaseId;
-        var params = innerDsl.selectFrom(JOB_PART_PARAMS)
-                .where(JOB_PART_PARAMS.JOB_PART_PHASE_ID.eq(checkPhase))
-                .orderBy(JOB_PART_PARAMS.ORDER).fetch();
-
-        JobStatus startStatus = getStatusConsideringAwait(params);
-        Condition condition;
-        if (startStatus == JobStatus.READY) {
-            condition = JOB_PART_PHASES.STATUS.eq(JobStatus.AWAITING.getCode());
-        } else {
-            condition = JOB_PART_PHASES.STATUS.in(JobStatus.AWAITING.getCode(),
-                    JobStatus.READY.getCode());
+        boolean nextPhaseAdvanced = advancePhaseByRules(innerDsl, checkPhase, now);
+        if (nextPhaseAdvanced) {
+            advanceLinkedPhases(innerDsl, jobPartId, nextJobPartPhaseNumber, now);
         }
 
-        innerDsl.update(JOB_PART_PHASES)
-                .set(JOB_PART_PHASES.STATUS, startStatus.getCode())
-                .set(JOB_PART_PHASES.READY_AT, DSL.coalesce(JOB_PART_PHASES.READY_AT, now))
-                .set(JOB_PART_PHASES.STARTED_AT,
-                        startStatus == JobStatus.STARTED
-                                ? DSL.coalesce(JOB_PART_PHASES.STARTED_AT, now)
-                                : JOB_PART_PHASES.STARTED_AT)
-                .where(JOB_PART_PHASES.ID.eq(checkPhase))
-                .and(condition)
-                .execute();
-
         if (currentJobPartPhaseId != null && !currentJobPartPhaseId.equals(checkPhase)) {
-            innerDsl.update(JOB_PART_PHASES)
+            int currentPhaseStarted = innerDsl.update(JOB_PART_PHASES)
                     .set(JOB_PART_PHASES.STARTED_AT, now)
                     .set(JOB_PART_PHASES.STATUS, JobStatus.STARTED.getCode())
                     .where(JOB_PART_PHASES.ID.eq(currentJobPartPhaseId))
                     .and(JOB_PART_PHASES.STATUS.eq(JobStatus.READY.getCode()))
                     .execute();
+            if (currentPhaseStarted > 0) {
+                advanceLinkedPhases(innerDsl, jobPartId, currentPhaseNo, now);
+            }
         }
 
         boolean isMachinePhase = isMachinePhase(currentJobPartPhaseId, innerDsl);
@@ -1771,6 +1755,78 @@ public class DatabaseServiceImpl implements DatabaseService {
         }
 
         return new PhaseSummary(jobId, jobPartId, nextJobPartPhaseId, nextJobPartPhaseNumber);
+    }
+
+    private static boolean advancePhaseByRules(
+            DSLContext innerDsl,
+            Integer jobPartPhaseId,
+            OffsetDateTime now
+    ) {
+        if (jobPartPhaseId == null) {
+            return false;
+        }
+
+        var params = innerDsl.selectFrom(JOB_PART_PARAMS)
+                .where(JOB_PART_PARAMS.JOB_PART_PHASE_ID.eq(jobPartPhaseId))
+                .orderBy(JOB_PART_PARAMS.ORDER).fetch();
+
+        JobStatus startStatus = getStatusConsideringAwait(params);
+        Condition condition;
+        if (startStatus == JobStatus.READY) {
+            condition = JOB_PART_PHASES.STATUS.eq(JobStatus.AWAITING.getCode());
+        } else {
+            condition = JOB_PART_PHASES.STATUS.in(JobStatus.AWAITING.getCode(),
+                    JobStatus.READY.getCode());
+        }
+
+        return innerDsl.update(JOB_PART_PHASES)
+                .set(JOB_PART_PHASES.STATUS, startStatus.getCode())
+                .set(JOB_PART_PHASES.READY_AT, DSL.coalesce(JOB_PART_PHASES.READY_AT, now))
+                .set(JOB_PART_PHASES.STARTED_AT,
+                        startStatus == JobStatus.STARTED
+                                ? DSL.coalesce(JOB_PART_PHASES.STARTED_AT, now)
+                                : JOB_PART_PHASES.STARTED_AT)
+                .where(JOB_PART_PHASES.ID.eq(jobPartPhaseId))
+                .and(condition)
+                .execute() > 0;
+    }
+
+    private static void advanceLinkedPhases(
+            DSLContext innerDsl,
+            int jobPartId,
+            int previousPhaseNumber,
+            OffsetDateTime now
+    ) {
+        Integer linkedPhaseNumber = previousPhaseNumber;
+
+        while (linkedPhaseNumber != null) {
+            var linkedPhase = innerDsl.select(JOB_PART_PHASES.ID, JOB_PART_PHASES.PHASE_NUMBER,
+                            PHASE.USAGE)
+                    .from(JOB_PART_PHASES)
+                    .join(PHASE).on(JOB_PART_PHASES.PHASE_ID.eq(PHASE.ID))
+                    .where(JOB_PART_PHASES.JOB_PART_ID.eq(jobPartId))
+                    .and(JOB_PART_PHASES.PHASE_NUMBER.gt(linkedPhaseNumber))
+                    .orderBy(JOB_PART_PHASES.PHASE_NUMBER)
+                    .limit(1)
+                    .fetchOne();
+
+            if (linkedPhase == null
+                    || (linkedPhase.get(PHASE.USAGE)
+                    & ProductServiceImpl.USAGE_START_WITH_PREVIOUS_PHASE) == 0) {
+                return;
+            }
+
+            boolean advanced = advancePhaseByRules(
+                    innerDsl,
+                    linkedPhase.get(JOB_PART_PHASES.ID),
+                    now
+            );
+            if (!advanced) {
+                return;
+            }
+
+            linkedPhaseNumber = linkedPhase.get(JOB_PART_PHASES.PHASE_NUMBER);
+        }
     }
 
     private static String getMachineName(DSLContext innerDsl, Integer machineId) {
@@ -3669,9 +3725,28 @@ public class DatabaseServiceImpl implements DatabaseService {
                 partParams,
                 partRecord.getStatus(),
                 partRecord.getPartNumber(),
-                product.machinery().stream().map(ProductMachine::id).toList(),
+                getJobPartMachineIds(innerDsl, partRecord.getId(), product),
                 product.packSize()
         );
+    }
+
+    private List<Integer> getJobPartMachineIds(DSLContext innerDsl, int jobPartId,
+            Product product) {
+        List<Integer> scheduledMachineIds = innerDsl
+                .select(JOB_PART_OPERATION.MACHINE_ID)
+                .from(JOB_PART_OPERATION)
+                .where(JOB_PART_OPERATION.JOB_PART_ID.eq(jobPartId))
+                .orderBy(JOB_PART_OPERATION.STEP_NUMBER.asc())
+                .fetch(JOB_PART_OPERATION.MACHINE_ID)
+                .stream()
+                .distinct()
+                .toList();
+
+        if (!scheduledMachineIds.isEmpty()) {
+            return scheduledMachineIds;
+        }
+
+        return product.machinery().stream().map(ProductMachine::id).toList();
     }
 
     private Product getKnownProduct(int productId) {

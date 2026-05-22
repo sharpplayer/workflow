@@ -918,21 +918,36 @@ export class AdminScheduleComponent implements OnChanges, OnDestroy {
 
   onScheduleDateChange(date: Moment | null): void {
     this.selectedScheduleDateSig.set(date ? date.clone().startOf('day') : null);
-    this.resetSchedulePlacement();
+    this.resetSchedulePlacement({ preserveCurrentPlacement: true });
   }
 
   resetScheduleDate(): void {
     this.selectedScheduleDateSig.set(null);
-    this.resetSchedulePlacement();
+    this.resetSchedulePlacement({ preserveCurrentPlacement: true });
   }
 
-  private resetSchedulePlacement(): void {
+  private resetSchedulePlacement(options?: { preserveCurrentPlacement?: boolean }): void {
+    const currentPlacement = options?.preserveCurrentPlacement && this.hasSchedulePlacementOverrides()
+      ? this.cloneJobMap(this.jobsByMachine())
+      : null;
+
     this.draggedJobsByMachineSig.set(null);
-    this.overriddenJobsByMachineSig.set(null);
     this.dragStateSig.set(null);
     this.bucketDropTargetMachineIdSig.set(null);
     this.submitErrorSig.set(null);
     this.submitSuccessSig.set(null);
+
+    if (currentPlacement) {
+      this.cascadeLanes(currentPlacement, Object.keys(currentPlacement).map(Number));
+      this.overriddenJobsByMachineSig.set(currentPlacement);
+    } else {
+      this.overriddenJobsByMachineSig.set(null);
+    }
+  }
+
+  private hasSchedulePlacementOverrides(): boolean {
+    return !!this.overriddenJobsByMachineSig()
+      || Object.values(this.bucketJobsByMachineSig()).some(jobs => jobs.length > 0);
   }
 
   private buildRecommendedDayReason(date: Moment): string {

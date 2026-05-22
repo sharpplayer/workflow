@@ -79,6 +79,13 @@ type PhasePackGroup = {
                   {{ currentJob.product.width > currentJob.product.length ? 'L' : 'P' }}
                 </div>
               </div>
+
+              <div class="field dimensions-field">
+                <div class="caption">Dimensions</div>
+                <div class="value dimensions-value">
+                  {{ currentJob.product.width }} x {{ currentJob.product.length }} x {{ currentJob.product.thickness }}
+                </div>
+              </div>
             </div>
 
             <div class="summary-main">
@@ -113,15 +120,6 @@ type PhasePackGroup = {
                 <div class="field">
                   <div class="caption">Carrier</div>
                   <div class="value">{{ currentJob.carrier?.code ?? '-' }}</div>
-                </div>
-              </div>
-
-              <div class="summary-row summary-dimensions-row">
-                <div class="field">
-                  <div class="caption">Dimensions</div>
-                  <div class="value dimensions-value">
-                    {{ currentJob.product.width }} x {{ currentJob.product.length }} x {{ currentJob.product.thickness }}
-                  </div>
                 </div>
               </div>
             </div>
@@ -168,7 +166,7 @@ type PhasePackGroup = {
 
               <div class="field">
                 <div class="caption">Workstations</div>
-                <div class="value">{{ currentJob.product.machinery.map(i => i.name).join(' → ') }}</div>
+                <div class="value">{{ getWorkstationDisplay(currentJob) }}</div>
               </div>
 
               <div class="job-top-actions">
@@ -218,7 +216,8 @@ type PhasePackGroup = {
                       [class.phase-active]="isPhaseActive(phase)"
                       [class.phase-inactive]="isPhaseVisuallyInactive(phase)">
                       <th [attr.colspan]="getTotalDisplayColumnsWithPack(currentJob, phase)">
-                        {{ getPhaseTitle(phase) }}
+                        <span class="phase-title-label">{{ getPhaseLabel(phase) }}</span>
+                        <span class="phase-title-name"> - {{ getPhaseName(phase) }}</span>
                       </th>
                     </tr>
 
@@ -720,6 +719,16 @@ export class JobComponent implements OnChanges, AfterViewInit {
     return this.machines().find(machine => machine.id === machineId)?.name ?? String(machineId);
   }
 
+  getWorkstationDisplay(job: JobWithOnePart): string {
+    const machineIds = job.part.machineIds ?? [];
+
+    if (machineIds.length > 0) {
+      return machineIds.map(machineId => this.getMachineName(machineId)).join(' -> ');
+    }
+
+    return job.product.machinery.map(machine => machine.name).join(' -> ');
+  }
+
   private scrollToActivePhase(): void {
     const currentJob = this.job();
 
@@ -747,7 +756,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
       return;
     }
 
-    const stickyOffset = 0;
+    const stickyOffset = 8;
     const top = block.offsetTop - stickyOffset;
 
     container.scrollTo({
@@ -975,9 +984,13 @@ export class JobComponent implements OnChanges, AfterViewInit {
     );
   }
 
-  getPhaseTitle(phase: JobPartPhase): string {
+  getPhaseLabel(phase: JobPartPhase): string {
+    return `Phase ${phase.phaseNumber}`;
+  }
+
+  getPhaseName(phase: JobPartPhase): string {
     const s = JobStatusLabel[phase.status];
-    return `Phase ${phase.phaseNumber} - ${phase.description} ${s}`;
+    return `${phase.description} - ${s}`;
   }
 
   getNonSignParamsForPhase(job: JobWithOnePart, phase: JobPartPhase): JobPartParam[] {

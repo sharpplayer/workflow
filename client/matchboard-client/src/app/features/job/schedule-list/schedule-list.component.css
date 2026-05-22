@@ -15,11 +15,6 @@
   min-width: 220px;
 }
 
-.reschedule-button {
-  float: none;
-  margin: 0;
-}
-
 table {
   width: 100%;
   margin: 1rem 0;
@@ -34,7 +29,7 @@ thead {
 
 th,
 td {
-  padding: 10px 15px;
+  padding: 8px 10px;
   text-align: center;
 }
 
@@ -43,10 +38,26 @@ td.time-cell,
 th.date-column,
 td.date-cell,
 th.rpi-column,
-td.rpi-column {
+td.rpi-column,
+th.dimensions-column,
+td.dimensions-column,
+th.variance-column,
+td.variance-column,
+th.reschedule-column,
+td.reschedule-column {
   width: 1%;
   padding-inline: 8px;
   white-space: nowrap;
+}
+
+th.variance-column,
+td.variance-column {
+  padding-inline: 4px;
+}
+
+th.reschedule-column,
+td.reschedule-column {
+  padding-inline: 4px;
 }
 
 thead th {
@@ -99,7 +110,8 @@ tbody tr.selected {
 }
 
 .variance-badge {
-  min-width: 90px;
+  min-width: 62px;
+  padding-inline: 6px;
 }
 
 .orientation-portrait,
@@ -189,6 +201,38 @@ tbody tr.selected {
   font-size: 1.15rem;
   font-weight: 700;
   line-height: 1;
+}
+
+.reschedule-button {
+  float: none;
+  margin: 0;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+}
+
+.icon-button mat-icon {
+  width: 1.2rem;
+  height: 1.2rem;
+  font-size: 1.2rem;
+  line-height: 1.2rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  white-space: nowrap;
+  border: 0;
+  clip: rect(0, 0, 0, 0);
 }
 
 .modal-actions {

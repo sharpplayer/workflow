@@ -15,6 +15,7 @@ import { Router } from '@angular/router';
 
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
+import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
 import {
   MAT_DATE_FORMATS,
@@ -54,6 +55,7 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
     FormsModule,
     MatFormFieldModule,
     MatInputModule,
+    MatIconModule,
     MatSelectModule,
     MatDatepickerModule,
     MatMomentDateModule,
@@ -85,7 +87,7 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
             <th>Qty</th>
             <th>Material</th>
             <th>P/L</th>
-            <th>Dimensions</th>
+            <th class="dimensions-column">Dims</th>
             <th>Th.</th>
             <th class="wrap-heading time-column">Setup Time</th>
             <th class="wrap-heading time-column">Target Start</th>
@@ -101,11 +103,11 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
               <th class="rpi-column">RPI</th>
             }
             <th class="wrap-heading time-column">Actual End</th>
-            <th>Variance</th>
+            <th class="variance-column">Variance</th>
             <th class="wrap-heading">Machining Status</th>
 
             @if (showRescheduleColumn()) {
-              <th>Reschedule</th>
+              <th class="reschedule-column" title="Reschedule">Resch.</th>
             }
 
             @if (showCompletedDayColumn()) {
@@ -152,7 +154,7 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                   </span>
                 </td>
 
-                <td>{{ job.length }} x {{ job.width }}</td>
+                <td class="dimensions-column">{{ job.length }} x {{ job.width }}</td>
                 <td>{{ job.thickness }}</td>
                 <td class="time-cell">{{ formatSetupTime(job) }}</td>
                 <td class="time-cell">{{ formatPlannedStart(job) }}</td>
@@ -225,7 +227,7 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                     />                  }
                 </td>
 
-                <td>
+                <td class="variance-column">
                   @if (hasVariance(job)) {
                     <span
                       class="variance-badge"
@@ -240,14 +242,17 @@ import { RealtimeEventsService, ScheduleChangedEvent } from '../../../core/servi
                 <td>{{ getStatus(job.status) }}</td>
 
                 @if (showRescheduleColumn()) {
-                  <td>
+                  <td class="reschedule-column">
                     <button
                       type="button"
-                      class="reschedule-button"
+                      class="reschedule-button icon-button"
                       [disabled]="unlockingReschedule() || !canRequestReschedule(job)"
                       (click)="unlockReschedule(job)"
+                      title="Reschedule"
+                      aria-label="Reschedule"
                     >
-                      {{ unlockingReschedule() ? 'Unlocking...' : 'Reschedule' }}
+                      <mat-icon aria-hidden="true">{{ unlockingReschedule() ? 'hourglass_empty' : 'event_repeat' }}</mat-icon>
+                      <span class="sr-only">{{ unlockingReschedule() ? 'Unlocking reschedule' : 'Reschedule' }}</span>
                     </button>
                   </td>
                 }

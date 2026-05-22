@@ -52,6 +52,7 @@ public class ProductServiceImpl implements ProductService {
     public static final Integer USAGE_CROSS_JOB = 64;
     public static final Integer USAGE_PER_PALLET = 128;
     public static final Integer USAGE_FIRST_OFF = 256;
+    public static final Integer USAGE_START_WITH_PREVIOUS_PHASE = 512;
 
     private record PhaseParamKey(int id, int order) {
 

@@ -67,6 +67,8 @@ npm start -- --host 0.0.0.0 --poll 2000
 ## Connecting from tablet
 - Ensure server IP is reserved in router
 - Make 443 and 8090 (for cert download) in going ports accessible on firewall (private only)
+- cd C:\Matchboard\workflow
+- .\scripts\init.ps1 -WebHost matchboard.local -WebIp <current-ip> -RenewWebCert
 - Copy-Item C:\Matchboard\certs\web\matchboard-local-ca.pem C:\Matchboard\certs\web\matchboard-local-ca.crt
 - cd C:\Matchboard\certs\web
 - python -m http.server 8090
