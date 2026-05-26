@@ -837,6 +837,10 @@ export class JobComponent implements OnChanges, AfterViewInit {
   }
 
   getWorkstationDisplay(job: JobWithOnePart): string {
+    if (job.part.fromCallOff) {
+      return 'NOT APPLICABLE';
+    }
+
     const machineIds = job.part.machineIds ?? [];
 
     if (machineIds.length > 0) {
