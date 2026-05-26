@@ -80,11 +80,11 @@ export interface PhasesSelected {
 
         <tbody
           cdkDropList
-          [cdkDropListData]="editablePhases()"
+          [cdkDropListData]="visiblePhases()"
           (cdkDropListDropped)="drop($event)"
           [class.collapsed-section]="!tableExpanded()"
         >
-          @for (jp of editablePhases(); track jp.phase.id) {
+          @for (jp of visiblePhases(); track jp.phase.id; let phaseIndex = $index) {
             <tr cdkDrag [cdkDragDisabled]="readOnly()" [class.marked-for-delete]="jp.selectedForDelete">
               <td class="drag-cell">
                 <span
@@ -107,7 +107,7 @@ export interface PhasesSelected {
                 />
               </td>
 
-              <td>{{ jp.order }}</td>
+              <td>{{ phaseIndex + 1 }}</td>
               <td>{{ jp.phase.description }}</td>
               <td>
                 <input
@@ -157,7 +157,8 @@ export interface PhasesSelected {
     @if (isModalOpen()) {
       <admin-phase
         [excludedPhaseIds]="excludedPhaseIds()"
-         [machineFilter]="machineFilter()"
+        [machineFilter]="machineFilter()"
+        [usageFilter]="phaseUsageFilter()"
         (close)="closeModal()"
         (phaseSelected)="onPhaseSelected($event)"
       />
@@ -173,6 +174,7 @@ export class AdminPhasesListComponent {
   readonly productId = input.required<number>();
   readonly machineFilter = input.required<number[]>();
   readonly readOnly = input(false);
+  readonly phaseUsageFilter = input<number | null>(null);
   readonly phasesSelected = output<PhasesSelected>();
 
   protected readonly isModalOpen = signal(false);
@@ -180,14 +182,22 @@ export class AdminPhasesListComponent {
   protected readonly tableExpanded = signal(false);
   protected readonly hasUnsavedChanges = signal(false);
 
+  protected readonly visiblePhases = computed(() => {
+    const filter = this.phaseUsageFilter();
+
+    return this.editablePhases().filter(jp =>
+      filter === null || (jp.phase.usage & filter) === filter
+    );
+  });
+
   protected readonly excludedPhaseIds = computed(() =>
     this.editablePhases().map(jp => jp.phase.id)
   );
 
-  protected readonly phaseCount = computed(() => this.editablePhases().length);
+  protected readonly phaseCount = computed(() => this.visiblePhases().length);
 
   protected readonly selectedDeleteCount = computed(() =>
-    this.editablePhases().filter(jp => jp.selectedForDelete).length
+    this.visiblePhases().filter(jp => jp.selectedForDelete).length
   );
 
   private destroyed = false;
@@ -202,6 +212,12 @@ export class AdminPhasesListComponent {
       const machineFilter = this.machineFilter();
 
       void this.loadInitialPhases(productId);
+    });
+
+    effect(() => {
+      this.phaseUsageFilter();
+
+      this.emitFilteredParams();
     });
   }
 
@@ -263,8 +279,7 @@ export class AdminPhasesListComponent {
     this.editablePhases.update(phases =>
       phases.map(p => (p === jp ? { ...p, specialInstruction: value } : p))
     );
-
-    this.hasUnsavedChanges.set(true);
+    this.emitFilteredParams();
   }
 
   toggleDeleteSelection(jp: JobPhase, checked: boolean): void {
@@ -278,9 +293,17 @@ export class AdminPhasesListComponent {
   deleteSelectedPhases(): void {
     if (this.readOnly()) return;
 
+    const selectedIds = new Set(
+      this.visiblePhases()
+        .filter(p => p.selectedForDelete)
+        .map(p => p.phase.id)
+    );
+
+    if (selectedIds.size === 0) return;
+
     this.editablePhases.update(phases =>
       phases
-        .filter(p => !p.selectedForDelete)
+        .filter(p => !selectedIds.has(p.phase.id))
         .map((p, i) => ({
           ...p,
           order: i + 1,
@@ -316,8 +339,14 @@ export class AdminPhasesListComponent {
     }
 
     this.editablePhases.update(phases => {
-      const updated = [...phases];
-      moveItemInArray(updated, event.previousIndex, event.currentIndex);
+      const visible = this.visiblePhases();
+      const updatedVisible = [...visible];
+      moveItemInArray(updatedVisible, event.previousIndex, event.currentIndex);
+      const visibleIds = new Set(visible.map(p => p.phase.id));
+      let nextVisibleIndex = 0;
+      const updated = phases.map(phase =>
+        visibleIds.has(phase.phase.id) ? updatedVisible[nextVisibleIndex++] : phase
+      );
 
       return updated.map((p, i) => ({
         ...p,
@@ -325,14 +354,20 @@ export class AdminPhasesListComponent {
       }));
     });
 
-    this.hasUnsavedChanges.set(true);
     this.emitFilteredParams();
   }
 
   private emitFilteredParams(): void {
     if (this.destroyed) return;
 
-    const editable = this.editablePhases();
+    const editable = this.visiblePhases().map((jp, i) => ({
+      ...jp,
+      phase: {
+        ...jp.phase,
+        order: i + 1
+      },
+      order: i + 1
+    }));
 
     const filtered = editable.flatMap(jp =>
       jp.phase.params

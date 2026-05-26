@@ -33,6 +33,7 @@ import jakarta.annotation.Nonnull;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -2147,6 +2148,8 @@ public class DatabaseServiceImpl implements DatabaseService {
     public Result<Job> createJob(CreateJob
                     job, Function<CreateJobPart, Integer> partStatusProvider,
             BiFunction<CreateJobPartPhase, Integer, Integer> phaseStatusProvider,
+            Function<PhaseParamEvaluatorInput, ConfigValuePair> paramConfigEvaluator,
+            Function<Long, String> initialPalletNameProvider,
             int jobStatus) {
 
         return TryUtils.tryCatch(() ->
@@ -2173,6 +2176,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     }
 
                     int partNo = 1;
+                    boolean autoScheduledAnyPart = false;
                     List<JobPart> jobParts = new ArrayList<>();
                     for (CreateJobPart part : job.parts()) {
                         Product product = getKnownProduct(part.productId());
@@ -2226,6 +2230,12 @@ public class DatabaseServiceImpl implements DatabaseService {
                                             now).values());
                             phaseNo++;
                         }
+                        int persistedPartStatus = autoScheduleNoMachinePhaseJobPart(
+                                innerDsl, jobId, partId, part, product, partStatus,
+                                paramConfigEvaluator, initialPalletNameProvider.apply(jobNumber),
+                                now);
+                        autoScheduledAnyPart = autoScheduledAnyPart
+                                || persistedPartStatus != partStatus;
                         partNo++;
                         jobParts.add(
                                 new JobPart(partId, part.productId(), "()", "()",
@@ -2233,10 +2243,15 @@ public class DatabaseServiceImpl implements DatabaseService {
                                         part.fromCallOff(), part.materialAvailable(),
                                         jobPartPhases,
                                         partParams,
-                                        partStatus, partNo, machines, product.packSize()));
+                                        persistedPartStatus, partNo, machines, product.packSize()));
+                    }
+                    int persistedJobStatus = jobStatus;
+                    if (autoScheduledAnyPart) {
+                        updateJobStatus(jobId, innerDsl);
+                        persistedJobStatus = getEffectiveJobStatus(innerDsl, jobId, jobStatus);
                     }
                     return new Job(jobId, jobNumber, job.due(), job.customer(), job.carrier(),
-                            job.callOff(), jobParts, jobStatus, job.paymentConfirmed());
+                            job.callOff(), jobParts, persistedJobStatus, job.paymentConfirmed());
                 }));
     }
 
@@ -2246,6 +2261,8 @@ public class DatabaseServiceImpl implements DatabaseService {
     public Result<Job> updateJob(UpdateJob
                     job, Function<CreateJobPart, Integer> partStatusProvider,
             BiFunction<CreateJobPartPhase, Integer, Integer> phaseStatusProvider,
+            Function<PhaseParamEvaluatorInput, ConfigValuePair> paramConfigEvaluator,
+            Function<Long, String> initialPalletNameProvider,
             int jobStatus) {
 
         return TryUtils.tryCatch(() ->
@@ -2316,6 +2333,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     }
 
                     int partNo = 1;
+                    boolean autoScheduledAnyPart = false;
                     List<JobPart> jobParts = new ArrayList<>();
                     for (CreateJobPart part : job.parts()) {
                         Product product = getKnownProduct(part.productId());
@@ -2369,6 +2387,12 @@ public class DatabaseServiceImpl implements DatabaseService {
                                             now).values());
                             phaseNo++;
                         }
+                        int persistedPartStatus = autoScheduleNoMachinePhaseJobPart(
+                                innerDsl, job.jobId(), partId, part, product, partStatus,
+                                paramConfigEvaluator, initialPalletNameProvider.apply(jobNumber),
+                                now);
+                        autoScheduledAnyPart = autoScheduledAnyPart
+                                || persistedPartStatus != partStatus;
                         partNo++;
                         jobParts.add(
                                 new JobPart(partId, part.productId(), "()", "()",
@@ -2376,12 +2400,80 @@ public class DatabaseServiceImpl implements DatabaseService {
                                         part.fromCallOff(), part.materialAvailable(),
                                         jobPartPhases,
                                         partParams,
-                                        partStatus, partNo, machines, product.packSize()));
+                                        persistedPartStatus, partNo, machines, product.packSize()));
+                    }
+                    int persistedJobStatus = jobStatus;
+                    if (autoScheduledAnyPart) {
+                        updateJobStatus(job.jobId(), innerDsl);
+                        persistedJobStatus = getEffectiveJobStatus(innerDsl, job.jobId(),
+                                jobStatus);
                     }
                     return new Job(job.jobId(), jobNumber, job.due(), job.customer(),
                             job.carrier(),
-                            job.callOff(), jobParts, jobStatus, job.paymentConfirmed());
+                            job.callOff(), jobParts, persistedJobStatus, job.paymentConfirmed());
                 }));
+    }
+
+    private int autoScheduleNoMachinePhaseJobPart(
+            DSLContext innerDsl,
+            int jobId,
+            int partId,
+            CreateJobPart part,
+            Product product,
+            int partStatus,
+            Function<PhaseParamEvaluatorInput, ConfigValuePair> paramConfigEvaluator,
+            String initialPalletName,
+            OffsetDateTime now) throws PhaseNotCompletedException {
+        if (partStatus != JobStatus.SCHEDULABLE.getCode()
+                || (!part.fromCallOff() && part.phases().isEmpty())
+                || hasMachinePhase(innerDsl, part.phases())) {
+            return partStatus;
+        }
+
+        CreateScheduledJobPart scheduledJobPart = new CreateScheduledJobPart(
+                jobId,
+                partId,
+                0,
+                0,
+                part.quantity(),
+                0,
+                0,
+                0,
+                0,
+                null,
+                null,
+                null,
+                0,
+                part.productId(),
+                null
+        );
+
+        createScheduleParamsAndSetScheduled(
+                innerDsl,
+                scheduledJobPart,
+                product,
+                getJobPartPhaseData(innerDsl, partId),
+                Map.of(),
+                paramConfigEvaluator,
+                _ -> initialPalletName,
+                now
+        );
+
+        processPhaseChanges(innerDsl, partId, false, true, null, 0, null, now);
+        return JobStatus.SCHEDULED.getCode();
+    }
+
+    private static boolean hasMachinePhase(DSLContext innerDsl, List<CreateJobPartPhase> phases) {
+        List<Integer> phaseIds = phases.stream()
+                .map(CreateJobPartPhase::phaseId)
+                .toList();
+
+        return innerDsl.fetchExists(
+                innerDsl.selectOne()
+                        .from(PHASE)
+                        .where(PHASE.ID.in(phaseIds))
+                        .and(PHASE.USAGE.bitAnd(ProductServiceImpl.USAGE_PER_MACHINE).gt(0))
+        );
     }
 
     private static void validateCrossJobPhases(DSLContext innerDsl, List<CreateJobPart> parts) {
@@ -2722,6 +2814,11 @@ public class DatabaseServiceImpl implements DatabaseService {
                 );
             }
 
+            Condition roleSchedulePartCondition = jobPartStatusCondition.and(
+                    JOB_PART.ID.in(summary.keySet())
+                            .or(noOperationDueDateCondition(from, to))
+            );
+
             var paramList = outerDsl.select(
                             JOB.ID,
                             JOB.NUMBER,
@@ -2754,8 +2851,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .join(PHASE).on(PHASE.ID.eq(JOB_PART_PHASES.PHASE_ID))
                     .leftJoin(JOB_PART_PARAMS)
                     .on(JOB_PART_PARAMS.JOB_PART_PHASE_ID.eq(JOB_PART_PHASES.ID))
-                    .where(jobPartStatusCondition)
-                    .and(JOB_PART.ID.in(summary.keySet()))
+                    .where(roleSchedulePartCondition)
                     .orderBy(
                             JOB_PART_PHASES.PHASE_NUMBER,
                             JOB_PART_PARAMS.ORDER.nullsLast(),
@@ -2764,6 +2860,25 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .fetch(DatabaseServiceImpl::getScheduledJobPartParam);
             return new ScheduleForRole(paramList, summary);
         });
+    }
+
+    private static Condition noOperationDueDateCondition(LocalDate from, LocalDate to) {
+        Condition condition = DSL.notExists(
+                DSL.selectOne()
+                        .from(JOB_PART_OPERATION)
+                        .where(JOB_PART_OPERATION.JOB_PART_ID.eq(JOB_PART.ID))
+        );
+
+        if (from != null) {
+            condition = condition.and(JOB.DUE.ge(from.atStartOfDay().atOffset(ZoneOffset.UTC)));
+        }
+
+        if (to != null) {
+            condition = condition.and(JOB.DUE.lt(to.plusDays(1).atStartOfDay()
+                    .atOffset(ZoneOffset.UTC)));
+        }
+
+        return condition;
     }
 
     @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
@@ -3226,177 +3341,27 @@ public class DatabaseServiceImpl implements DatabaseService {
                         continue;
                     }
 
-                    MachinePhaseSignoffParams signOffParams = new MachinePhaseSignoffParams();
                     var product = products.computeIfAbsent(jobPart.productId(),
                             this::getKnownProduct);
-                    Map<UUID, JobPartParam> newParams = new HashMap<>();
                     List<PhaseData> phases = jobPartPhases.computeIfAbsent(jobPart.jobPartId(),
-                            _ -> innerDsl
-                                    .select()
-                                    .from(JOB_PART_PHASES)
-                                    .join(PHASE)
-                                    .on(JOB_PART_PHASES.PHASE_ID.eq(PHASE.ID))
-                                    .where(JOB_PART_PHASES.JOB_PART_ID.eq(jobPart.jobPartId()))
-                                    .fetch(r -> new PhaseData(r, new AtomicInteger(-1))));
-
-                    for (var phase : phases) {
-                        int usage = phase.phase.get(PHASE.USAGE);
-                        if ((usage & ProductServiceImpl.USAGE_PER_RPI) > 0) {
-                            continue;
-                        }
-                        var machineIds = phase.phase().get(PHASE.MACHINE_IDS);
-
-                        List<CreateJobPartParam> phaseRunData = new ArrayList<>();
-                        if (phase.paramCount.get() == -1) {
-                            final List<String> packs;
-                            if ((usage & ProductServiceImpl.USAGE_PER_PRODUCT_PACK) > 0) {
-                                packs = LongStream.rangeClosed(1, Math.max(1,
-                                                Math.ceilDiv(jobPart.quantity(), product.packSize())))
-                                        .mapToObj(Long::toString).toList();
-                            } else if ((usage & ProductServiceImpl.USAGE_PER_PALLET) > 0) {
-                                packs = Collections.singletonList(
-                                        palletNameProvider.apply(jobPart));
-                            } else {
-                                packs = Collections.singletonList(null);
-                            }
-
-                            final List<Integer> machines;
-                            if ((usage & ProductServiceImpl.USAGE_PER_MACHINE) > 0) {
-                                Set<Integer> selectedMachines = selectedMachinesByJobPart
-                                        .getOrDefault(jobPart.jobPartId(), Set.of());
-                                List<Integer> phaseMachineIds = Arrays.asList(machineIds);
-                                machines = selectedMachines.stream()
-                                        .filter(id -> machineIds.length == 0
-                                                || phaseMachineIds.contains(id))
-                                        .sorted()
-                                        .toList();
-                            } else {
-                                machines = Collections.singletonList(null);
-                            }
-                            var allParams = innerDsl.select(
-                                            PHASE_PARAM.fields())
-                                    .select(JOB_PART_PHASES.ID)
-                                    .from(PHASE_PARAM)
-                                    .join(JOB_PART_PHASES)
-                                    .on(JOB_PART_PHASES.PHASE_ID.eq(PHASE_PARAM.PHASE_ID))
-                                    .and(JOB_PART_PHASES.JOB_PART_ID.eq(jobPart.jobPartId()))
-                                    .and(JOB_PART_PHASES.PHASE_ID.eq(
-                                            phase.phase.get(JOB_PART_PHASES.PHASE_ID)))
-                                    .where(PHASE_PARAM.PHASE_ID.eq(
-                                            phase.phase.get(JOB_PART_PHASES.PHASE_ID)))
-                                    .orderBy(PHASE_PARAM.ORDER.asc())
-                                    .fetch();
-
-                            var currentParams = innerDsl.selectFrom(JOB_PART_PARAMS)
-                                    .where(JOB_PART_PARAMS.JOB_PART_PHASE_ID.eq(
-                                            phase.phase().get(JOB_PART_PHASES.ID)))
-                                    .fetch().stream().map(JobPartParamsRecord::getOriginalParamId)
-                                    .collect(
-                                            Collectors.toSet());
-
-                            var generatedParams = allParams.stream()
-                                    .filter(i -> !currentParams.contains(i.get(PHASE_PARAM.ID)))
-                                    .filter(i -> !Objects.equals(
-                                            i.get(PHASE_PARAM.INPUT),
-                                            ConfigurationServiceImpl.INPUT_PHASE_COMPLETE
-                                    ))
-                                    .flatMap(r -> machines.stream()
-                                            .flatMap(m -> packs.stream()
-                                                    .map(p -> getCreateJobPartParam(
-                                                            r,
-                                                            phase.phase()
-                                                                    .get(JOB_PART_PHASES.PHASE_NUMBER),
-                                                            paramConfigEvaluator.apply(
-                                                                    new PhaseParamEvaluatorInput(
-                                                                            product,
-                                                                            r.get(PHASE_PARAM.CONFIG),
-                                                                            r.get(PHASE_PARAM.INPUT),
-                                                                            jobPart.quantity(),
-                                                                            p
-                                                                    )),
-                                                            p,
-                                                            m
-                                                    ))
-                                            )
-                                    )
-                                    .toList();
-
-                            var completionParams = allParams.stream()
-                                    .filter(i -> !currentParams.contains(i.get(PHASE_PARAM.ID)))
-                                    .filter(i -> Objects.equals(
-                                            i.get(PHASE_PARAM.INPUT),
-                                            ConfigurationServiceImpl.INPUT_PHASE_COMPLETE
-                                    ))
-                                    .map(r -> getCreateJobPartParam(
-                                            r,
-                                            phase.phase().get(JOB_PART_PHASES.PHASE_NUMBER),
-                                            paramConfigEvaluator.apply(
-                                                    new PhaseParamEvaluatorInput(
-                                                            product,
-                                                            r.get(PHASE_PARAM.CONFIG),
-                                                            r.get(PHASE_PARAM.INPUT),
-                                                            jobPart.quantity(),
-                                                            null
-                                                    )),
-                                            null,
-                                            null
-                                    ))
-                                    .toList();
-
-                            List<CreateJobPartParam> params = Stream
-                                    .concat(generatedParams.stream(), completionParams.stream())
-                                    .toList();
-
-                            phase.paramCount.compareAndSet(-1, params.size());
-                            phaseRunData.addAll(params);
-                        }
-
-                        boolean machinePhase =
-                                (usage & ProductServiceImpl.USAGE_PER_MACHINE) != 0;
-                        boolean relevantForMachine = machinePhase
-                                && (machineIds.length == 0
-                                || Arrays.stream(machineIds)
-                                .anyMatch(m -> m.equals(jobPart.machineId())));
-                        boolean firstOffPhase = relevantForMachine
-                                && (usage & ProductServiceImpl.USAGE_FIRST_OFF) != 0;
-                        if (firstOffPhase) {
-                            signOffParams.addFirstOffPhase();
-                        }
-                        boolean scheduled = phase.paramCount.get() == 0 && relevantForMachine;
-
-                        if (scheduled) {
-                            for (int i = 0; i < product.machinery().size(); i++) {
-                                ProductMachine machine = product.machinery().get(i);
-                                if (jobPart.machineId() == machine.id()) {
-                                    var param = new CreateJobPartParam(GENERATED_PARAM_ID,
-                                            phase.phase.get(JOB_PART_PHASES.PHASE_NUMBER),
-                                            "AWAIT(" + machine.name() + ")", null,
-                                            phase.phase.get(JOB_PART_PHASES.ID), UUID.randomUUID(),
-                                            machine.id(), "Machine", null,
-                                            ConfigurationServiceImpl.INPUT_PHASE_RUN, 100 + i);
-                                    phaseRunData.add(param);
-                                    if (machineIds.length == 0) {
-                                        signOffParams.addMachineParam(param);
-                                    }
-                                    if (firstOffPhase) {
-                                        signOffParams.addFirstOffParam(param);
-                                    }
-                                }
-                            }
-                        }
-                        newParams.putAll(
-                                addParams(innerDsl, phase.phase.get(JOB_PART_PHASES.PHASE_ID), 0,
-                                        phase.phase.get(JOB_PART_PHASES.PHASE_NUMBER),
-                                        phaseRunData, now));
-
-                    }
-                    innerDsl.update(JOB_PART)
-                            .set(JOB_PART.STATUS, JobStatus.SCHEDULED.getCode())
-                            .where(JOB_PART.ID.eq(jobPart.jobPartId()))
-                            .execute();
+                            _ -> getJobPartPhaseData(innerDsl, jobPart.jobPartId()));
+                    ScheduleParamCreationResult scheduleParamCreation =
+                            createScheduleParamsAndSetScheduled(
+                                    innerDsl,
+                                    jobPart,
+                                    product,
+                                    phases,
+                                    selectedMachinesByJobPart,
+                                    paramConfigEvaluator,
+                                    palletNameProvider,
+                                    now
+                            );
+                    MachinePhaseSignoffParams signOffParams =
+                            scheduleParamCreation.signOffParams();
 
                     if (signOffParams.isSignOffRequired()) {
-                        createScheduleItem(jobPart, innerDsl, position, signOffParams, newParams);
+                        createScheduleItem(jobPart, innerDsl, position, signOffParams,
+                                scheduleParamCreation.newParams());
                     }
 
                     if (initialisedJobParts.add(jobPart.jobPartId())) {
@@ -3412,6 +3377,187 @@ public class DatabaseServiceImpl implements DatabaseService {
                 return true;
             });
         });
+    }
+
+    private record ScheduleParamCreationResult(
+            Map<UUID, JobPartParam> newParams,
+            MachinePhaseSignoffParams signOffParams) {
+
+    }
+
+    private static List<PhaseData> getJobPartPhaseData(DSLContext innerDsl, int jobPartId) {
+        return innerDsl
+                .select()
+                .from(JOB_PART_PHASES)
+                .join(PHASE)
+                .on(JOB_PART_PHASES.PHASE_ID.eq(PHASE.ID))
+                .where(JOB_PART_PHASES.JOB_PART_ID.eq(jobPartId))
+                .fetch(r -> new PhaseData(r, new AtomicInteger(-1)));
+    }
+
+    private ScheduleParamCreationResult createScheduleParamsAndSetScheduled(
+            DSLContext innerDsl,
+            CreateScheduledJobPart jobPart,
+            Product product,
+            List<PhaseData> phases,
+            Map<Integer, Set<Integer>> selectedMachinesByJobPart,
+            Function<PhaseParamEvaluatorInput, ConfigValuePair> paramConfigEvaluator,
+            Function<CreateScheduledJobPart, String> palletNameProvider,
+            OffsetDateTime now) {
+        MachinePhaseSignoffParams signOffParams = new MachinePhaseSignoffParams();
+        Map<UUID, JobPartParam> newParams = new HashMap<>();
+
+        for (var phase : phases) {
+            int usage = phase.phase.get(PHASE.USAGE);
+            if ((usage & ProductServiceImpl.USAGE_PER_RPI) > 0) {
+                continue;
+            }
+            var machineIds = phase.phase().get(PHASE.MACHINE_IDS);
+
+            List<CreateJobPartParam> phaseRunData = new ArrayList<>();
+            if (phase.paramCount.get() == -1) {
+                final List<String> packs;
+                if ((usage & ProductServiceImpl.USAGE_PER_PRODUCT_PACK) > 0) {
+                    packs = LongStream.rangeClosed(1, Math.max(1,
+                                    Math.ceilDiv(jobPart.quantity(), product.packSize())))
+                            .mapToObj(Long::toString).toList();
+                } else if ((usage & ProductServiceImpl.USAGE_PER_PALLET) > 0) {
+                    packs = Collections.singletonList(palletNameProvider.apply(jobPart));
+                } else {
+                    packs = Collections.singletonList(null);
+                }
+
+                final List<Integer> machines;
+                if ((usage & ProductServiceImpl.USAGE_PER_MACHINE) > 0) {
+                    Set<Integer> selectedMachines = selectedMachinesByJobPart
+                            .getOrDefault(jobPart.jobPartId(), Set.of());
+                    List<Integer> phaseMachineIds = Arrays.asList(machineIds);
+                    machines = selectedMachines.stream()
+                            .filter(id -> machineIds.length == 0
+                                    || phaseMachineIds.contains(id))
+                            .sorted()
+                            .toList();
+                } else {
+                    machines = Collections.singletonList(null);
+                }
+                var allParams = innerDsl.select(PHASE_PARAM.fields())
+                        .select(JOB_PART_PHASES.ID)
+                        .from(PHASE_PARAM)
+                        .join(JOB_PART_PHASES)
+                        .on(JOB_PART_PHASES.PHASE_ID.eq(PHASE_PARAM.PHASE_ID))
+                        .and(JOB_PART_PHASES.JOB_PART_ID.eq(jobPart.jobPartId()))
+                        .and(JOB_PART_PHASES.PHASE_ID.eq(
+                                phase.phase.get(JOB_PART_PHASES.PHASE_ID)))
+                        .where(PHASE_PARAM.PHASE_ID.eq(
+                                phase.phase.get(JOB_PART_PHASES.PHASE_ID)))
+                        .orderBy(PHASE_PARAM.ORDER.asc())
+                        .fetch();
+
+                var currentParams = innerDsl.selectFrom(JOB_PART_PARAMS)
+                        .where(JOB_PART_PARAMS.JOB_PART_PHASE_ID.eq(
+                                phase.phase().get(JOB_PART_PHASES.ID)))
+                        .fetch().stream().map(JobPartParamsRecord::getOriginalParamId)
+                        .collect(Collectors.toSet());
+
+                var generatedParams = allParams.stream()
+                        .filter(i -> !currentParams.contains(i.get(PHASE_PARAM.ID)))
+                        .filter(i -> !Objects.equals(
+                                i.get(PHASE_PARAM.INPUT),
+                                ConfigurationServiceImpl.INPUT_PHASE_COMPLETE
+                        ))
+                        .flatMap(r -> machines.stream()
+                                .flatMap(m -> packs.stream()
+                                        .map(p -> getCreateJobPartParam(
+                                                r,
+                                                phase.phase().get(JOB_PART_PHASES.PHASE_NUMBER),
+                                                paramConfigEvaluator.apply(
+                                                        new PhaseParamEvaluatorInput(
+                                                                product,
+                                                                r.get(PHASE_PARAM.CONFIG),
+                                                                r.get(PHASE_PARAM.INPUT),
+                                                                jobPart.quantity(),
+                                                                p
+                                                        )),
+                                                p,
+                                                m
+                                        ))
+                                )
+                        )
+                        .toList();
+
+                var completionParams = allParams.stream()
+                        .filter(i -> !currentParams.contains(i.get(PHASE_PARAM.ID)))
+                        .filter(i -> Objects.equals(
+                                i.get(PHASE_PARAM.INPUT),
+                                ConfigurationServiceImpl.INPUT_PHASE_COMPLETE
+                        ))
+                        .map(r -> getCreateJobPartParam(
+                                r,
+                                phase.phase().get(JOB_PART_PHASES.PHASE_NUMBER),
+                                paramConfigEvaluator.apply(
+                                        new PhaseParamEvaluatorInput(
+                                                product,
+                                                r.get(PHASE_PARAM.CONFIG),
+                                                r.get(PHASE_PARAM.INPUT),
+                                                jobPart.quantity(),
+                                                null
+                                        )),
+                                null,
+                                null
+                        ))
+                        .toList();
+
+                List<CreateJobPartParam> params = Stream
+                        .concat(generatedParams.stream(), completionParams.stream())
+                        .toList();
+
+                phase.paramCount.compareAndSet(-1, params.size());
+                phaseRunData.addAll(params);
+            }
+
+            boolean machinePhase = (usage & ProductServiceImpl.USAGE_PER_MACHINE) != 0;
+            boolean relevantForMachine = machinePhase
+                    && (machineIds.length == 0
+                    || Arrays.stream(machineIds).anyMatch(m -> m.equals(jobPart.machineId())));
+            boolean firstOffPhase = relevantForMachine
+                    && (usage & ProductServiceImpl.USAGE_FIRST_OFF) != 0;
+            if (firstOffPhase) {
+                signOffParams.addFirstOffPhase();
+            }
+            boolean scheduled = phase.paramCount.get() == 0 && relevantForMachine;
+
+            if (scheduled) {
+                for (int i = 0; i < product.machinery().size(); i++) {
+                    ProductMachine machine = product.machinery().get(i);
+                    if (jobPart.machineId() == machine.id()) {
+                        var param = new CreateJobPartParam(GENERATED_PARAM_ID,
+                                phase.phase.get(JOB_PART_PHASES.PHASE_NUMBER),
+                                "AWAIT(" + machine.name() + ")", null,
+                                phase.phase.get(JOB_PART_PHASES.ID), UUID.randomUUID(),
+                                machine.id(), "Machine", null,
+                                ConfigurationServiceImpl.INPUT_PHASE_RUN, 100 + i);
+                        phaseRunData.add(param);
+                        if (machineIds.length == 0) {
+                            signOffParams.addMachineParam(param);
+                        }
+                        if (firstOffPhase) {
+                            signOffParams.addFirstOffParam(param);
+                        }
+                    }
+                }
+            }
+            newParams.putAll(
+                    addParams(innerDsl, phase.phase.get(JOB_PART_PHASES.PHASE_ID), 0,
+                            phase.phase.get(JOB_PART_PHASES.PHASE_NUMBER),
+                            phaseRunData, now));
+        }
+
+        innerDsl.update(JOB_PART)
+                .set(JOB_PART.STATUS, JobStatus.SCHEDULED.getCode())
+                .where(JOB_PART.ID.eq(jobPart.jobPartId()))
+                .execute();
+
+        return new ScheduleParamCreationResult(newParams, signOffParams);
     }
 
     private static void validateScheduledProductMachine(CreateScheduledJobPart jobPart,

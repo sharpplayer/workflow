@@ -293,6 +293,7 @@ export class AdminPhaseComponent implements OnInit {
 
   excludedPhaseIds = input<number[]>([]);
   readonly machineFilter = input.required<number[]>();
+  readonly usageFilter = input<number | null>(null);
 
   editablePhases = signal<EditablePhase[]>([]);
   machines = signal<MachineInput[]>([]);
@@ -338,10 +339,12 @@ export class AdminPhaseComponent implements OnInit {
     ]);
 
     const excluded = new Set(this.excludedPhaseIds());
+    const usageFilter = this.usageFilter();
 
     const mapped = phases
       .filter(p => !excluded.has(p.id))
       .filter(p => this.phaseMatchesMachineFilter(p))
+      .filter(p => usageFilter === null || (p.usage & usageFilter) === usageFilter)
       .map(p => this.fromPhase(p, false));
 
     this.editablePhases.set(mapped);
@@ -470,7 +473,7 @@ export class AdminPhaseComponent implements OnInit {
       params: [],
       editing: 'create',
       expanded: true,
-      usage: 0,
+      usage: this.usageFilter() ?? 0,
       machineIds: null,
       machineScope: 'na'
     });

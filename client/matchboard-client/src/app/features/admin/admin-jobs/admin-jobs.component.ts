@@ -7,6 +7,7 @@ import {
     PHASE_PARAM_ID_QUANTITY,
     PHASE_PARAM_ID_MATERIAL,
     PHASE_PARAM_ID_PAYMENT,
+    PHASE_PARAM_ID_FINISHED,
     PHASE_PARAM_ID_DUE_DATE,
     PHASE_PARAM_ID_CUSTOMER,
     PHASE_PARAM_ID_CARRIER,
@@ -119,7 +120,7 @@ export interface CrossJobParameters {
                             <td>{{ job.product.name }}</td>
                             <td>{{ job.product.oldName }}</td>
                             <td>{{ job.paramMap.get(PHASE_PARAM_ID_QUANTITY) }}</td>
-                            <td>{{ job.paramMap.get(PHASE_PARAM_ID_CALLOFF) === 'true' ? 'YES' : 'NO' }}</td>
+                            <td>{{ job.paramMap.get(PHASE_PARAM_ID_FINISHED) === 'true' ? 'YES' : 'NO' }}</td>
                             <td>{{ getSchedulableDisplay(job) }}</td>
                         </tr>
                     }
@@ -152,6 +153,7 @@ export interface CrossJobParameters {
         [crossJobParams]="crossJobParams()"
         [selectedPart]="selectedPart()"
         [readOnly]="isReadOnly()"
+        [lockCallOff]="hasSavedParts()"
         (productSave)="onProductSave($event)"
         (crossJobParamsChanged)="onCrossJobParams($event)"
         (cancel)="onCancel()"
@@ -163,9 +165,10 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
 
     PHASE_PARAM_ID_QUANTITY = PHASE_PARAM_ID_QUANTITY;
     PHASE_PARAM_ID_CALLOFF = PHASE_PARAM_ID_CALLOFF;
+    PHASE_PARAM_ID_FINISHED = PHASE_PARAM_ID_FINISHED;
     private staticParamIds = [
         PHASE_PARAM_ID_QUANTITY,
-        PHASE_PARAM_ID_CALLOFF,
+        PHASE_PARAM_ID_FINISHED,
         PHASE_PARAM_ID_MATERIAL
     ];
 
@@ -192,6 +195,8 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
     selectedDeleteCount = computed(() =>
         this.jobs().filter(job => job.selectedForDelete).length
     );
+
+    hasSavedParts = computed(() => this.jobs().length > 0);
 
     isReadOnly = computed(() => {
         const params = this.crossJobParams();
@@ -344,7 +349,7 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
             case PHASE_PARAM_ID_QUANTITY:
                 return String(part.quantity ?? '');
 
-            case PHASE_PARAM_ID_CALLOFF:
+            case PHASE_PARAM_ID_FINISHED:
                 return String(part.fromCallOff ?? false);
 
             case PHASE_PARAM_ID_MATERIAL:
@@ -571,19 +576,27 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
     ): CreateJob {
         return {
             due: new Date(crossJobParams.dueDate).toISOString(),
-            customer: Number(crossJobParams.customer),
-            carrier: Number(crossJobParams.carrier),
+            customer: crossJobParams.callOff || !crossJobParams.customer
+                ? null
+                : Number(crossJobParams.customer),
+            carrier: crossJobParams.callOff || !crossJobParams.carrier
+                ? null
+                : Number(crossJobParams.carrier),
             callOff: crossJobParams.callOff,
-            paymentConfirmed: crossJobParams.paymentConfirmed ? new Date(crossJobParams.paymentConfirmed).toISOString() : null,
+            paymentConfirmed: crossJobParams.callOff || !crossJobParams.paymentConfirmed
+                ? null
+                : new Date(crossJobParams.paymentConfirmed).toISOString(),
             parts: jobParts.map((jobPart): CreateJobPart => ({
                 productId: jobPart.product.id,
                 quantity: Number(jobPart.params.find(i => i.phaseParamId == PHASE_PARAM_ID_QUANTITY)!.value),
-                fromCallOff: jobPart.params.find(i => i.phaseParamId == PHASE_PARAM_ID_CALLOFF)?.value === 'true',
+                fromCallOff: jobPart.params.find(i => i.phaseParamId == PHASE_PARAM_ID_FINISHED)?.value === 'true',
                 materialAvailable: jobPart.params.find(i => i.phaseParamId == PHASE_PARAM_ID_MATERIAL)?.value === 'true',
-                phases: jobPart.phases.map((phase): CreateJobPartPhase => ({
-                    phaseId: phase.phase.id,
-                    specialInstructions: phase.specialInstruction
-                })),
+                phases: [...jobPart.phases]
+                    .sort((a, b) => a.order - b.order)
+                    .map((phase): CreateJobPartPhase => ({
+                        phaseId: phase.phase.id,
+                        specialInstructions: phase.specialInstruction
+                    })),
                 params: jobPart.params
                     .filter(p => p.phaseParamId > 0)
                     .filter((param, index, params) => {

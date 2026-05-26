@@ -29,6 +29,8 @@ export const PHASE_PARAM_ID_DUE_DATE = -5;
 export const PHASE_PARAM_ID_CUSTOMER = -6;
 export const PHASE_PARAM_ID_CARRIER = -7;
 export const PHASE_PARAM_ID_MATERIAL = -8;
+export const USAGE_FROM_CALL_OFF = 1;
+export const USAGE_TO_CALL_OFF = 2;
 
 export const PHASE_PARAM_QUANTITY: PhaseParam = {
     phaseId: 0,
@@ -170,6 +172,7 @@ export const PHASE_PARAM_MAP: Map<number, PhaseParam> = new Map([
                     [productId]="(selectedPart()?.product ?? manualSelectedProduct())!.id"
                     [machineFilter]="(selectedPart()?.product ?? manualSelectedProduct())!.machineIds"
                     [readOnly]="readOnly()"
+                    [phaseUsageFilter]="phaseUsageFilter()"
                     (phasesSelected)="phaseSelected($event)"
                 />
 
@@ -177,6 +180,7 @@ export const PHASE_PARAM_MAP: Map<number, PhaseParam> = new Map([
                     [phaseParams]="phaseParamsToShow()"
                     [validationErrors]="validationErrors()"
                     [readOnly]="readOnly()"
+                    [readOnlyParamIds]="readOnlyParamIds()"
                     (paramsSelected)="paramsSelected($event)"
                 />
 
@@ -245,6 +249,7 @@ export class AdminJobComponent {
 
     selectedPart = input<ProductSave | null>(null);
     readOnly = input(false);
+    lockCallOff = input(false);
 
     effectiveSelectedProduct = computed(() => {
         const part = this.selectedPart();
@@ -254,6 +259,36 @@ export class AdminJobComponent {
     hasSelectedPhases = computed(() => this.selectedPhases().length > 0);
     isEditing = computed(() => !!this.selectedPart());
     buttonText = computed(() => this.isEditing() ? 'Update Job Part' : 'Add Job Part');
+    phaseUsageFilter = computed(() => {
+        const isToCallOffStockOrder = this.isCallOffSelected();
+        const isFromCallOffStock = this.isAllocateFromStockSelected();
+
+        if (isToCallOffStockOrder) return USAGE_TO_CALL_OFF;
+        if (isFromCallOffStock) return USAGE_FROM_CALL_OFF;
+        return null;
+    });
+    readOnlyParamIds = computed(() => {
+        const ids: number[] = [];
+
+        if (this.lockCallOff()) {
+            ids.push(PHASE_PARAM_ID_CALLOFF);
+        }
+
+        if (this.isAllocateFromStockSelected()) {
+            ids.push(PHASE_PARAM_ID_CALLOFF);
+        }
+
+        if (this.isCallOffSelected()) {
+            ids.push(
+                PHASE_PARAM_ID_PAYMENT,
+                PHASE_PARAM_ID_CUSTOMER,
+                PHASE_PARAM_ID_CARRIER,
+                PHASE_PARAM_ID_FINISHED
+            );
+        }
+
+        return ids;
+    });
 
     @ViewChild('productsList') productsList!: AdminProductListComponent;
 
@@ -307,25 +342,44 @@ export class AdminJobComponent {
         const cross = this.crossJobParams();
         const selected = this.selectedPart();
 
-        const paymentParam: PhaseParam = { ...PHASE_PARAM_PAYMENT, value: cross.paymentConfirmed };
-        const dateParam: PhaseParam = { ...PHASE_PARAM_DUE_DATE, value: cross.dueDate };
-        const customerParam: PhaseParam = { ...PHASE_PARAM_CUSTOMER, value: cross.customer };
-        const carrierParam: PhaseParam = { ...PHASE_PARAM_CARRIER, value: cross.carrier };
-        const callOffParam: PhaseParam = { ...PHASE_PARAM_CALLOFF, value: cross.callOff ? 'true' : 'false' };
+        const dateParam: PhaseParam = {
+            ...PHASE_PARAM_DUE_DATE,
+            value: this.getCurrentParamValue(PHASE_PARAM_ID_DUE_DATE, cross.dueDate)
+        };
+        const callOffParam: PhaseParam = { ...PHASE_PARAM_CALLOFF, value: this.isCallOffSelected() ? 'true' : 'false' };
+        const paymentParam: PhaseParam = {
+            ...PHASE_PARAM_PAYMENT,
+            value: callOffParam.value === 'true'
+                ? ''
+                : this.getCurrentParamValue(PHASE_PARAM_ID_PAYMENT, cross.paymentConfirmed)
+        };
+        const customerParam: PhaseParam = {
+            ...PHASE_PARAM_CUSTOMER,
+            value: callOffParam.value === 'true'
+                ? ''
+                : this.getCurrentParamValue(PHASE_PARAM_ID_CUSTOMER, cross.customer)
+        };
+        const carrierParam: PhaseParam = {
+            ...PHASE_PARAM_CARRIER,
+            value: callOffParam.value === 'true'
+                ? ''
+                : this.getCurrentParamValue(PHASE_PARAM_ID_CARRIER, cross.carrier)
+        };
 
         const params: PhaseParam[] = [
             dateParam,
-            paymentParam,
             callOffParam,
+            paymentParam,
             customerParam,
             carrierParam,
             PHASE_PARAM_QUANTITY,
             ...phases.params,
-            PHASE_PARAM_FINISHED,
+            { ...PHASE_PARAM_FINISHED, value: this.isAllocateFromStockSelected() ? 'true' : 'false' },
             PHASE_PARAM_MATERIAL
         ];
 
-        let jobPartParams: PhaseParamSelected[] | null = null;
+        let jobPartParams: PhaseParamSelected[] | null = this.lastParamsSelected()
+            ?.map(p => ({ ...p })) ?? null;
 
         if (selected && selected.product.id === this.effectiveSelectedProduct()?.id) {
             const crossJobParamValueMap = new Map<number, string>([
@@ -336,19 +390,28 @@ export class AdminJobComponent {
                 [callOffParam.phaseParamId, callOffParam.value ?? '']
             ]);
 
-            jobPartParams = selected.params.map(p => ({
+            const selectedParams = jobPartParams ?? selected.params;
+            jobPartParams = selectedParams.map(p => ({
                 ...p,
                 value: crossJobParamValueMap.get(p.phaseParamId) ?? p.value
             }));
         }
 
         const rows = await this.buildPhaseParamRows(phases.phases, params, jobPartParams);
-
-        this.phaseParamsToShow.set(rows);
-
-        this.lastParamsSelected.set(
+        const selectedParams = this.normalizeExclusiveJobPartParams(
             rows.map(row => this.toSelectedParam(row))
         );
+        const selectedParamValueMap = new Map(
+            selectedParams.map(p => [p.phaseParamId, p.value])
+        );
+        const normalizedRows = rows.map(row => ({
+            ...row,
+            value: selectedParamValueMap.get(row.phaseParamId) ?? row.value
+        }));
+
+        this.phaseParamsToShow.set(normalizedRows);
+
+        this.lastParamsSelected.set(selectedParams);
 
         if (this.pendingEditHydration) {
             this.pendingEditHydration = false;
@@ -359,20 +422,39 @@ export class AdminJobComponent {
     paramsSelected(params: PhaseParamSelected[]): void {
         if (this.readOnly()) return;
 
-        this.lastParamsSelected.set(params);
+        const normalizedParams = this.normalizeExclusiveJobPartParams(params);
 
-        const errors = this.getValidationErrors(params);
+        this.lastParamsSelected.set(normalizedParams);
+
+        if (normalizedParams !== params) {
+            const normalizedParamValueMap = new Map(
+                normalizedParams.map(p => [p.phaseParamId, p.value])
+            );
+
+            this.phaseParamsToShow.update(rows =>
+                rows.map(row =>
+                    normalizedParamValueMap.has(row.phaseParamId)
+                        ? {
+                            ...row,
+                            value: normalizedParamValueMap.get(row.phaseParamId) ?? row.value
+                        }
+                        : row
+                )
+            );
+        }
+
+        const errors = this.getValidationErrors(normalizedParams);
         if (errors.length > 0) {
             return;
         }
 
         const current = this.crossJobParams();
 
-        const paymentParam = params.find(p => p.phaseParamId === PHASE_PARAM_ID_PAYMENT)?.value ?? '';
-        const dueDateParam = params.find(p => p.phaseParamId === PHASE_PARAM_ID_DUE_DATE)?.value ?? '';
-        const customerParam = params.find(p => p.phaseParamId === PHASE_PARAM_ID_CUSTOMER)?.value ?? '';
-        const carrierParam = params.find(p => p.phaseParamId === PHASE_PARAM_ID_CARRIER)?.value ?? '';
-        const callOffParam = params.find(p => p.phaseParamId === PHASE_PARAM_ID_CALLOFF)?.value === 'true';
+        const paymentParam = normalizedParams.find(p => p.phaseParamId === PHASE_PARAM_ID_PAYMENT)?.value ?? '';
+        const dueDateParam = normalizedParams.find(p => p.phaseParamId === PHASE_PARAM_ID_DUE_DATE)?.value ?? '';
+        const customerParam = normalizedParams.find(p => p.phaseParamId === PHASE_PARAM_ID_CUSTOMER)?.value ?? '';
+        const carrierParam = normalizedParams.find(p => p.phaseParamId === PHASE_PARAM_ID_CARRIER)?.value ?? '';
+        const callOffParam = normalizedParams.find(p => p.phaseParamId === PHASE_PARAM_ID_CALLOFF)?.value === 'true';
 
         const newValue: CrossJobParameters = {
             jobId: current.jobId,
@@ -653,5 +735,76 @@ export class AdminJobComponent {
             normalized === 'float' ||
             normalized === 'boolean' ||
             normalized.startsWith('range(');
+    }
+
+    private isCallOffSelected(): boolean {
+        const localValue = this.lastParamsSelected()
+            ?.find(p => p.phaseParamId === PHASE_PARAM_ID_CALLOFF)
+            ?.value;
+
+        return localValue !== undefined
+            ? localValue === 'true'
+            : this.crossJobParams().callOff;
+    }
+
+    private getCurrentParamValue(phaseParamId: number, fallback: string): string {
+        return this.lastParamsSelected()
+            ?.find(p => p.phaseParamId === phaseParamId)
+            ?.value ?? fallback;
+    }
+
+    private isAllocateFromStockSelected(): boolean {
+        return this.lastParamsSelected()
+            ?.find(p => p.phaseParamId === PHASE_PARAM_ID_FINISHED)
+            ?.value === 'true';
+    }
+
+    private normalizeExclusiveJobPartParams(params: PhaseParamSelected[]): PhaseParamSelected[] {
+        const isCallOff = params.find(p => p.phaseParamId === PHASE_PARAM_ID_CALLOFF)?.value === 'true';
+        const isAllocateFromStock = params.find(p => p.phaseParamId === PHASE_PARAM_ID_FINISHED)?.value === 'true';
+
+        if (!isCallOff && !isAllocateFromStock) {
+            return params;
+        }
+
+        const normalized = params.map(p => this.normalizeExclusiveJobPartParam(p, isCallOff, isAllocateFromStock));
+        const changed = normalized.some((p, i) => p !== params[i]);
+
+        return changed ? normalized : params;
+    }
+
+    private normalizeExclusiveJobPartParam(
+        param: PhaseParamSelected,
+        isCallOff: boolean,
+        isAllocateFromStock: boolean
+    ): PhaseParamSelected {
+        if (
+            isCallOff &&
+            (param.phaseParamId === PHASE_PARAM_ID_CUSTOMER ||
+                param.phaseParamId === PHASE_PARAM_ID_CARRIER ||
+                param.phaseParamId === PHASE_PARAM_ID_PAYMENT) &&
+            param.value !== ''
+        ) {
+            return { ...param, value: '' };
+        }
+
+        if (
+            isCallOff &&
+            param.phaseParamId === PHASE_PARAM_ID_FINISHED &&
+            param.value !== 'false'
+        ) {
+            return { ...param, value: 'false' };
+        }
+
+        if (
+            !isCallOff &&
+            isAllocateFromStock &&
+            param.phaseParamId === PHASE_PARAM_ID_CALLOFF &&
+            param.value !== 'false'
+        ) {
+            return { ...param, value: 'false' };
+        }
+
+        return param;
     }
 }

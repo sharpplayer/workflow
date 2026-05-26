@@ -110,7 +110,7 @@ export interface PhaseParamSelected {
               <mat-form-field appearance="fill" class="param-field">
                 <mat-select
                   [ngModel]="param.value"
-                  [disabled]="readOnly()"
+                  [disabled]="isParamReadOnly(param.phaseParamId)"
                   (ngModelChange)="onValueChange(param.phaseParamId, $event)"
                 >
                   @for (opt of param.options; track opt.key) {
@@ -140,33 +140,34 @@ export interface PhaseParamSelected {
                     [appendTo]="'body'"
                     placeholder="Select or type..."
                     [ngModel]="param.value"
-                    [disabled]="readOnly()"
+                    [disabled]="isParamReadOnly(param.phaseParamId)"
                     (ngModelChange)="onNgSelectChange(param.phaseParamId, $event)"
                   >
                   </ng-select>
                 </div>
 
-                @if (param.editable && !readOnly()) {
+                @if (param.editable) {
                   <button
                     mat-icon-button
                     class="add-item-button"
                     type="button"
                     aria-label="Add item"
                     title="Add carrier"
+                    [disabled]="isParamReadOnly(param.phaseParamId)"
                     (click)="addItem(param)"
                   >
                     +
                   </button>
                 }
 
-                @if (canRefreshOptions(param) && !readOnly()) {
+                @if (canRefreshOptions(param)) {
                   <button
                     mat-icon-button
                     class="refresh-options-button"
                     type="button"
                     aria-label="Refresh customers"
                     title="Refresh customers"
-                    [disabled]="isRefreshingOptions(param.phaseParamId)"
+                    [disabled]="isParamReadOnly(param.phaseParamId) || isRefreshingOptions(param.phaseParamId)"
                     (click)="refreshOptions(param)"
                   >
                     <mat-icon [class.spinning]="isRefreshingOptions(param.phaseParamId)">sync</mat-icon>
@@ -177,7 +178,7 @@ export interface PhaseParamSelected {
               <mat-form-field appearance="fill" class="param-field">
                 <mat-select
                   [ngModel]="param.value"
-                  [disabled]="readOnly()"
+                  [disabled]="isParamReadOnly(param.phaseParamId)"
                   (ngModelChange)="onValueChange(param.phaseParamId, $event)"
                 >
                   @for (opt of param.options; track opt.key) {
@@ -190,7 +191,7 @@ export interface PhaseParamSelected {
             } @else if (param.type === 'boolean') {
               <mat-checkbox
                 [ngModel]="param.value === 'true'"
-                [disabled]="readOnly()"
+                [disabled]="isParamReadOnly(param.phaseParamId)"
                 (ngModelChange)="onValueChange(param.phaseParamId, $event, 'boolean')"
               >
               </mat-checkbox>
@@ -200,12 +201,12 @@ export interface PhaseParamSelected {
                   matInput
                   [matDatepicker]="picker"
                   [value]="param.value ? parseDate(param.value) : null"
-                  [disabled]="readOnly()"
+                  [disabled]="isParamReadOnly(param.phaseParamId)"
                   (dateChange)="onDateChange(param.phaseParamId, $event.value)"
                   placeholder="Select a date"
                 />
 
-                @if (param.optional && !readOnly()) {
+                @if (param.optional && !isParamReadOnly(param.phaseParamId)) {
                   <button
                     matSuffix
                     mat-icon-button
@@ -218,7 +219,7 @@ export interface PhaseParamSelected {
                   </button>
                 }
 
-                <mat-datepicker-toggle matSuffix [for]="picker" [disabled]="readOnly()"></mat-datepicker-toggle>
+                <mat-datepicker-toggle matSuffix [for]="picker" [disabled]="isParamReadOnly(param.phaseParamId)"></mat-datepicker-toggle>
                 <mat-datepicker #picker></mat-datepicker>
               </mat-form-field>
             } @else if (param.type === 'int') {
@@ -228,7 +229,7 @@ export interface PhaseParamSelected {
                   type="number"
                   step="1"
                   [ngModel]="param.value"
-                  [readonly]="readOnly()"
+                  [readonly]="isParamReadOnly(param.phaseParamId)"
                   (ngModelChange)="onValueChange(param.phaseParamId, $event, 'int')"
                 />
               </mat-form-field>
@@ -238,7 +239,7 @@ export interface PhaseParamSelected {
                   matInput
                   type="text"
                   [ngModel]="param.value"
-                  [readonly]="readOnly()"
+                  [readonly]="isParamReadOnly(param.phaseParamId)"
                   (ngModelChange)="onValueChange(param.phaseParamId, $event)"
                 />
               </mat-form-field>
@@ -277,6 +278,7 @@ export class AdminPhaseParamComponent {
   phaseParams = input<PhaseParamData[]>([]);
   validationErrors = input<PhaseParamValidationError[]>([]);
   readOnly = input(false);
+  readOnlyParamIds = input<number[]>([]);
 
   paramsSelected = output<PhaseParamSelected[]>();
 
@@ -314,7 +316,7 @@ export class AdminPhaseParamComponent {
   }
 
   onValueChange(id: number, value: string | boolean, type?: string): void {
-    if (this.readOnly()) return;
+    if (this.isParamReadOnly(id)) return;
 
     this.filteredParams.update(params =>
       params.map(p => {
@@ -343,7 +345,7 @@ export class AdminPhaseParamComponent {
   }
 
   onDateChange(id: number, date: Moment | null): void {
-    if (this.readOnly()) return;
+    if (this.isParamReadOnly(id)) return;
 
     this.filteredParams.update(params =>
       params.map(p =>
@@ -361,7 +363,7 @@ export class AdminPhaseParamComponent {
   }
 
   onNgSelectChange(id: number, key: string | null): void {
-    if (this.readOnly()) return;
+    if (this.isParamReadOnly(id)) return;
 
     this.filteredParams.update(params =>
       params.map(p =>
@@ -384,7 +386,7 @@ export class AdminPhaseParamComponent {
   }
 
   clearDate(id: number): void {
-    if (this.readOnly()) return;
+    if (this.isParamReadOnly(id)) return;
     this.onDateChange(id, null);
   }
 
@@ -509,5 +511,9 @@ export class AdminPhaseParamComponent {
 
   getError(paramId: number): string {
     return this.errorMap().get(paramId) ?? '';
+  }
+
+  isParamReadOnly(paramId: number): boolean {
+    return this.readOnly() || this.readOnlyParamIds().includes(paramId);
   }
 }

@@ -181,8 +181,8 @@ export interface CreateJobPartPhase {
 
 export interface CreateJob {
   due: string;
-  customer: number;
-  carrier: number;
+  customer: number | null;
+  carrier: number | null;
   callOff: boolean;
   paymentConfirmed: string | null;
   parts: CreateJobPart[];

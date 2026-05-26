@@ -88,10 +88,16 @@ public interface DatabaseService {
     Result<Carrier> createCarrier(CreateCarrier carrier);
 
     Result<Job> createJob(CreateJob job, Function<CreateJobPart, Integer> partStatusProvider,
-            BiFunction<CreateJobPartPhase, Integer, Integer> phaseStatusProvider, int jobStatus);
+            BiFunction<CreateJobPartPhase, Integer, Integer> phaseStatusProvider,
+            Function<PhaseParamEvaluatorInput, ConfigValuePair> paramConfigEvaluator,
+            Function<Long, String> initialPalletNameProvider,
+            int jobStatus);
 
     Result<Job> updateJob(UpdateJob job, Function<CreateJobPart, Integer> partStatusProvider,
-            BiFunction<CreateJobPartPhase, Integer, Integer> phaseStatusProvider, int jobStatus);
+            BiFunction<CreateJobPartPhase, Integer, Integer> phaseStatusProvider,
+            Function<PhaseParamEvaluatorInput, ConfigValuePair> paramConfigEvaluator,
+            Function<Long, String> initialPalletNameProvider,
+            int jobStatus);
 
     Result<List<SchedulableJobPart>> getUnscheduled();
 

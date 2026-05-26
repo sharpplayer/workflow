@@ -1,6 +1,6 @@
 package uk.co.matchboard.app.exception;
 
-public class InvalidJobException extends Exception {
+public class InvalidJobException extends Exception implements ValidationException {
 
     public InvalidJobException(int jobId) {
         super("Invalid job id " + jobId);

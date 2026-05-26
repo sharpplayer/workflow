@@ -93,6 +93,8 @@ button:hover {
 
 button:disabled {
   background-color: #959698;
+  color: #f2f2f2;
+  cursor: not-allowed;
 }
 
 .add-item-button {
@@ -132,6 +134,24 @@ button:disabled {
 
 .refresh-options-button .spinning {
   animation: refresh-spin 0.75s linear infinite;
+}
+
+:host ::ng-deep .mat-mdc-checkbox-disabled {
+  opacity: 1;
+}
+
+:host ::ng-deep .mat-mdc-checkbox-disabled .mdc-checkbox__background {
+  background-color: #e5e7eb !important;
+  border-color: #9ca3af !important;
+}
+
+:host ::ng-deep .mat-mdc-checkbox-disabled .mdc-form-field > label {
+  color: #6b7280;
+  cursor: not-allowed;
+}
+
+:host ::ng-deep .mat-mdc-checkbox-disabled .mdc-checkbox {
+  cursor: not-allowed;
 }
 
 @keyframes refresh-spin {

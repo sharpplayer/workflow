@@ -122,10 +122,14 @@ public class JobServiceImpl implements JobService {
 
     @Override
     public Result<Job> createJob(CreateJob job) {
-        Result<Job> result = resolveJobStatus(job.customer(), job.callOff(), job.paymentConfirmed())
+        Result<Job> result = validateCallOffDirection(job.callOff(), job.parts(), 0)
+                .flatMap(_ -> resolveJobStatus(job.customer(), job.callOff(), job.paymentConfirmed()))
                 .flatMap(jobStatus -> databaseService.createJob(job,
                         part -> getSchedulableStatus(part, jobStatus).getCode(),
-                        (_, _) -> JobStatus.AWAITING.getCode(), jobStatus.getCode()));
+                        (_, _) -> JobStatus.AWAITING.getCode(),
+                        this::evaluator,
+                        this::getInitialPalletName,
+                        jobStatus.getCode()));
 
         result.ifSuccess(_ -> realtimeEventService.publishScheduleChanged(
                 uk.co.matchboard.app.model.event.ScheduleChangedEvent.all()));
@@ -134,10 +138,14 @@ public class JobServiceImpl implements JobService {
 
     @Override
     public Result<Job> updateJob(UpdateJob job) {
-        Result<Job> result = resolveJobStatus(job.customer(), job.callOff(), job.paymentConfirmed())
+        Result<Job> result = validateCallOffDirection(job.callOff(), job.parts(), job.jobId())
+                .flatMap(_ -> resolveJobStatus(job.customer(), job.callOff(), job.paymentConfirmed()))
                 .flatMap(jobStatus -> databaseService.updateJob(job,
                         part -> getSchedulableStatus(part, jobStatus).getCode(),
-                        (_, _) -> JobStatus.AWAITING.getCode(), jobStatus.getCode()));
+                        (_, _) -> JobStatus.AWAITING.getCode(),
+                        this::evaluator,
+                        this::getInitialPalletName,
+                        jobStatus.getCode()));
 
         result.ifSuccess(_ -> realtimeEventService.publishScheduleChanged(
                 uk.co.matchboard.app.model.event.ScheduleChangedEvent.all()));
@@ -167,6 +175,16 @@ public class JobServiceImpl implements JobService {
 
             return Result.of(JobStatus.SCHEDULABLE);
         });
+    }
+
+    private Result<Boolean> validateCallOffDirection(boolean callOff, List<CreateJobPart> parts,
+            int jobId) {
+        if (callOff && parts != null && parts.stream().anyMatch(CreateJobPart::fromCallOff)) {
+            return Result.failure(new InvalidJobException(jobId,
+                    "A call off job cannot include parts allocated from call off stock."));
+        }
+
+        return Result.of(true);
     }
 
     private static JobStatus getSchedulableStatus(CreateJobPart p, JobStatus jobStatus) {
@@ -664,10 +682,14 @@ public class JobServiceImpl implements JobService {
     private String getInitialPalletName(CreateScheduledJobPart jobPart) {
         return databaseService.findJob(jobPart.jobId())
                 .fold(
-                        job -> formatPalletName(job.number(), 0),
+                        job -> getInitialPalletName(job.number()),
                         _ -> formatPalletName(0, 0),
                         () -> formatPalletName(0, 0)
                 );
+    }
+
+    private String getInitialPalletName(long jobNumber) {
+        return formatPalletName(jobNumber, 0);
     }
 
     private String getNextPalletName(JobWithOnePart job) {
