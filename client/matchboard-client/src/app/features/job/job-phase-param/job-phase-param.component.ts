@@ -17,6 +17,11 @@ import { ConfigItem, ConfigService } from '../../../core/services/config.service
 import { API_BASE_URL } from '../../../app.config';
 
 type CheckVisualState = 'neutral' | 'matching' | 'unmatching';
+type RangeConfig = {
+  min: number;
+  max: number;
+  integer: boolean;
+};
 export type ParamDisabledState = boolean | 'viewable';
 export type ParamValueState = 'disabled' | 'required' | 'complete' | 'neutral';
 
@@ -68,6 +73,33 @@ export interface LoggedOnOperator {
           } @else {
             <div class="param-empty">No signoff role configured</div>
           }
+        </div>
+      }
+    } @else if (isRange()) {
+      @if (isReadOnly()) {
+        <span
+          class="param-label"
+          [ngClass]="valueStateClass()"
+          [class.check-cell--matching]="rangeVisualState() === 'matching'"
+          [class.check-cell--unmatching]="rangeVisualState() === 'unmatching'">
+          {{ displayValue() || '-' }}
+        </span>
+      } @else {
+        <div
+          class="check-cell range-cell"
+          [ngClass]="valueStateClass()"
+          [class.check-cell--matching]="rangeVisualState() === 'matching'"
+          [class.check-cell--unmatching]="rangeVisualState() === 'unmatching'">
+          <input
+            class="param-input check-input"
+            [ngClass]="valueStateClass()"
+            [type]="rangeInputType()"
+            [attr.inputmode]="rangeInputMode()"
+            [value]="displayValue()"
+            (input)="onRangeInput($event)"
+            (blur)="finishRangeInput(rangeInput.value)"
+            #rangeInput
+          />
         </div>
       }
     } @else if (isCheck()) {
@@ -327,7 +359,12 @@ export class JobPhaseParamComponent {
   });
 
   readonly isCheck = computed(() => {
-    return !!this.param().config?.startsWith('CHECK(');
+    const config = this.param().config ?? '';
+    return config.startsWith('CHECK(') || this.isSingleValueRangeConfig(config);
+  });
+
+  readonly isRange = computed(() => {
+    return this.parseRangeConfig(this.param().config ?? '') !== null;
   });
 
   readonly isWastage = computed(() => {
@@ -353,11 +390,13 @@ export class JobPhaseParamComponent {
       normalized === 'string' ||
       normalized === 'int' ||
       normalized === 'float' ||
-      normalized === 'boolean';
+      normalized === 'boolean' ||
+      normalized.startsWith('range(');
 
     return (
       !primitive &&
       !this.isSignoff() &&
+      !this.isRange() &&
       !this.isCheck() &&
       !this.isWastage() &&
       this.param().input === 3
@@ -701,7 +740,7 @@ export class JobPhaseParamComponent {
   }
 
   private isCheckIntegerMode(): boolean {
-    return this.isIntLike(this.checkOriginalValue());
+    return this.isIntLike(this.getCheckComparisonValue());
   }
 
   private cleanCheckValue(value: string): string {
@@ -721,6 +760,146 @@ export class JobPhaseParamComponent {
 
   private getOpenCheckInputValue(): string {
     return this.checkInputRef?.nativeElement.value ?? this.displayValue();
+  }
+
+  rangeInputType(): string {
+    return 'number';
+  }
+
+  rangeInputMode(): string {
+    return this.rangeConfig()?.integer ? 'numeric' : 'decimal';
+  }
+
+  onRangeInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const cleaned = this.cleanRangeValue(input.value);
+
+    if (input.value !== cleaned) {
+      input.value = cleaned;
+    }
+
+    this.emitRangeValue(cleaned);
+  }
+
+  finishRangeInput(rawValue: string): void {
+    const cleaned = this.cleanRangeValue(rawValue);
+    this.emitRangeValue(cleaned);
+  }
+
+  readonly rangeConfig = computed(() => {
+    return this.parseRangeConfig(this.param().config ?? '');
+  });
+
+  readonly rangeVisualState = computed<CheckVisualState>(() => {
+    const status = this.getRangeStatus(this.displayValue());
+
+    if (status === ParamStatus.MATCHING) {
+      return 'matching';
+    }
+
+    if (status === ParamStatus.UNMATCHING) {
+      return 'unmatching';
+    }
+
+    return 'neutral';
+  });
+
+  private emitRangeValue(value: string): void {
+    const status = this.getRangeStatus(value);
+
+    this.checkStatusChanged.emit({
+      param: this.param(),
+      status,
+      value
+    });
+  }
+
+  private getRangeStatus(value: string): ParamStatus {
+    const config = this.rangeConfig();
+    const trimmed = String(value ?? '').trim();
+
+    if (!config || !trimmed || trimmed === '-' || trimmed === '.') {
+      return ParamStatus.INITIALISED;
+    }
+
+    const numericValue = Number(trimmed);
+
+    if (!Number.isFinite(numericValue)) {
+      return ParamStatus.UNMATCHING;
+    }
+
+    return numericValue >= config.min && numericValue <= config.max
+      ? ParamStatus.MATCHING
+      : ParamStatus.UNMATCHING;
+  }
+
+  private cleanRangeValue(value: string): string {
+    const config = this.rangeConfig();
+    const raw = String(value ?? '');
+
+    if (!config) {
+      return raw;
+    }
+
+    if (config.integer) {
+      const cleaned = raw
+        .replace(/[^\d-]/g, '')
+        .replace(/(?!^)-/g, '');
+
+      return cleaned;
+    }
+
+    return raw
+      .replace(/[^\d.-]/g, '')
+      .replace(/(?!^)-/g, '')
+      .replace(/(\..*)\./g, '$1');
+  }
+
+  private parseRangeConfig(config: string): RangeConfig | null {
+    const range = this.extractRangeInnerValue(config);
+
+    if (!range) {
+      return null;
+    }
+
+    const match = range.match(/^\s*(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\s*$/);
+
+    if (!match) {
+      return null;
+    }
+
+    const min = Number(match[1]);
+    const max = Number(match[2]);
+
+    if (!Number.isFinite(min) || !Number.isFinite(max)) {
+      return null;
+    }
+
+    return {
+      min: Math.min(min, max),
+      max: Math.max(min, max),
+      integer: this.isIntLike(match[1]) && this.isIntLike(match[2])
+    };
+  }
+
+  private isSingleValueRangeConfig(config: string): boolean {
+    const value = this.extractRangeInnerValue(config);
+    return value !== null && /^-?\d+(?:\.\d+)?$/.test(value.trim());
+  }
+
+  private extractRangeInnerValue(config: string): string | null {
+    const trimmed = config.trim();
+
+    if (!trimmed.startsWith('RANGE(') || !trimmed.endsWith(')')) {
+      return null;
+    }
+
+    return trimmed.substring(6, trimmed.length - 1);
+  }
+
+  private getCheckComparisonValue(): string {
+    const rangeValue = this.extractRangeInnerValue(this.param().config ?? '');
+    return rangeValue ?? this.checkOriginalValue();
   }
 
   inputType(): string {

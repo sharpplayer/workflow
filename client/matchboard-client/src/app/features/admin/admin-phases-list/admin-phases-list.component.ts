@@ -41,13 +41,12 @@ export interface PhasesSelected {
           <col class="col-select" />
           <col class="col-phase" />
           <col class="col-description" />
-          <col class="col-params" />
           <col class="col-instruction" />
           <col class="col-empty" />
         </colgroup>
         <thead>
           <tr class="caption-row">
-            <th colspan="7" class="caption-th">
+            <th colspan="6" class="caption-th">
               <div class="caption-bar">
                 <button
                   type="button"
@@ -75,7 +74,6 @@ export interface PhasesSelected {
             <th>Phase</th>
             <th>Description</th>
             <th>Special Instruction</th>
-            <th></th>
             <th></th>
           </tr>
         </thead>
@@ -112,32 +110,13 @@ export interface PhasesSelected {
               <td>{{ jp.order }}</td>
               <td>{{ jp.phase.description }}</td>
               <td>
-                <textarea
+                <input
+                  type="text"
                   class="special-instruction"
-                  rows="2"
                   [value]="jp.specialInstruction"
                   [readonly]="readOnly()"
                   (input)="updateSpecialInstruction(jp, $any($event.target).value)"
-                ></textarea>
-              </td>
-
-              <td>
-                <table class="phase-param-table">
-                  <thead>
-                    <tr>
-                      @for (phaseParam of jp.phase.params; track $index) {
-                        <th>{{ phaseParam.paramName }}</th>
-                      }
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      @for (phaseParam of jp.phase.params; track $index) {
-                        <td>{{ shrink(phaseParam.paramConfig, phaseParam.evaluation) }}</td>
-                      }
-                    </tr>
-                  </tbody>
-                </table>
+                />
               </td>
               <td></td>
             </tr>
@@ -146,7 +125,7 @@ export interface PhasesSelected {
 
         <tfoot [class.collapsed-section]="!tableExpanded()">
           <tr>
-            <td colspan="5">
+            <td colspan="4">
               @if (phaseCount() === 0) {
                 <span class="error-message">This product has no phases.</span>
               }
@@ -371,22 +350,4 @@ export class AdminPhasesListComponent {
     });
   }
 
-  shrink(config: string, value: string): string {
-    const signoffRole = this.signoffRole(config);
-
-    if (signoffRole) {
-      return signoffRole;
-    }
-
-    if (value.startsWith('(Input')) {
-      return '(Input)';
-    }
-
-    return value;
-  }
-
-  private signoffRole(config: string): string | null {
-    const match = config.match(/^(SIGN|AWAIT)\((.+)\)$/);
-    return match ? match[2].trim() : null;
-  }
 }

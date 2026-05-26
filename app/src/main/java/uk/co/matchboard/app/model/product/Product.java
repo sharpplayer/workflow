@@ -4,7 +4,7 @@ import java.util.List;
 
 public record Product(int id, String name, String oldName, int width,
                       int length, int thickness, String pitch, String edge, String finish,
-                      String profile, String material, String owner,
+                      String microns, String profile, String material, String owner,
                       int rackType, List<ProductMachine> machinery, int packSize, boolean freeIssue, boolean enabled) {
 
     public boolean equalsApartFromId(Product e) {
@@ -66,6 +66,7 @@ public record Product(int id, String name, String oldName, int width,
                 pitch,
                 edge,
                 finish,
+                microns,
                 profile,
                 material,
                 owner,

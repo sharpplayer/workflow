@@ -54,7 +54,10 @@ type PhasePackGroup = {
   standalone: true,
   imports: [DatePipe, JobPhaseParamComponent, CommonModule, WastageComponent],
   template: `
-    <div class="job-page">
+    <div
+      class="job-page"
+      [class.job-page--compact-banner]="compactJobBanner()"
+      [style.--job-viewport-height.px]="visualViewportHeight()">
       @if (job(); as currentJob) {
         <div class="job-top-panel">
           <div class="job-summary-grid">
@@ -520,6 +523,12 @@ export class JobComponent implements OnChanges, AfterViewInit {
   readonly cameraOpen = signal(false);
   readonly cameraError = signal<string | null>(null);
   readonly photoUploading = signal(false);
+  readonly visualViewportHeight = signal(this.getVisualViewportHeight());
+  readonly editingFieldFocused = signal(false);
+  readonly keyboardLikelyOpen = signal(false);
+  readonly compactJobBanner = computed(() =>
+    this.editingFieldFocused() && this.keyboardLikelyOpen()
+  );
 
   readonly jobUpdated = output<JobWithOnePart>();
 
@@ -544,6 +553,8 @@ export class JobComponent implements OnChanges, AfterViewInit {
   private unsubscribeJobEvents: (() => void) | null = null;
   private subscribedJobEventKey: string | null = null;
   private jobReloadTimer: ReturnType<typeof setTimeout> | null = null;
+  private focusBlurTimer: ReturnType<typeof setTimeout> | null = null;
+  private largestLandscapeViewportHeight = 0;
 
   private readonly placeholderParam: JobPartParam = {
     partParamId: -1,
@@ -589,7 +600,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
         return false;
       }
 
-      if (param.config?.startsWith('CHECK(')) {
+      if (this.isMatchingStatusParam(param)) {
         const status = statuses[param.partParamId] ?? param.status ?? ParamStatus.INITIALISED;
         return status !== ParamStatus.INITIALISED;
       }
@@ -603,10 +614,24 @@ export class JobComponent implements OnChanges, AfterViewInit {
   }
 
   constructor() {
+    const handleViewportChange = () => this.updateKeyboardLayoutState();
+
+    window.addEventListener('resize', handleViewportChange);
+    window.visualViewport?.addEventListener('resize', handleViewportChange);
+    document.addEventListener('focusin', this.handleDocumentFocusIn, true);
+    document.addEventListener('focusout', this.handleDocumentFocusOut, true);
+
     this.destroyRef.onDestroy(() => {
       this.unsubscribeJobEvents?.();
       this.clearJobReloadTimer();
+      this.clearFocusBlurTimer();
+      window.removeEventListener('resize', handleViewportChange);
+      window.visualViewport?.removeEventListener('resize', handleViewportChange);
+      document.removeEventListener('focusin', this.handleDocumentFocusIn, true);
+      document.removeEventListener('focusout', this.handleDocumentFocusOut, true);
     });
+
+    this.updateKeyboardLayoutState();
   }
 
   async ngOnChanges(changes: SimpleChanges): Promise<void> {
@@ -631,6 +656,98 @@ export class JobComponent implements OnChanges, AfterViewInit {
 
   onClose(): void {
     this.close.emit();
+  }
+
+  private readonly handleDocumentFocusIn = (event: FocusEvent): void => {
+    this.clearFocusBlurTimer();
+    this.editingFieldFocused.set(this.isKeyboardField(event.target));
+    this.updateKeyboardLayoutState();
+  };
+
+  private readonly handleDocumentFocusOut = (): void => {
+    this.clearFocusBlurTimer();
+    this.focusBlurTimer = setTimeout(() => {
+      this.editingFieldFocused.set(this.isKeyboardField(document.activeElement));
+      this.updateKeyboardLayoutState();
+    }, 0);
+  };
+
+  private clearFocusBlurTimer(): void {
+    if (this.focusBlurTimer) {
+      clearTimeout(this.focusBlurTimer);
+      this.focusBlurTimer = null;
+    }
+  }
+
+  private updateKeyboardLayoutState(): void {
+    const viewportWidth = this.getVisualViewportWidth();
+    const viewportHeight = this.getVisualViewportHeight();
+    const isLandscape = viewportWidth > viewportHeight;
+
+    this.visualViewportHeight.set(viewportHeight);
+
+    if (!isLandscape) {
+      this.largestLandscapeViewportHeight = 0;
+      this.keyboardLikelyOpen.set(false);
+      return;
+    }
+
+    if (viewportHeight > this.largestLandscapeViewportHeight) {
+      this.largestLandscapeViewportHeight = viewportHeight;
+    }
+
+    const viewportOverlay = window.visualViewport
+      ? window.innerHeight - window.visualViewport.height
+      : 0;
+    const keyboardShrink = this.largestLandscapeViewportHeight - viewportHeight;
+
+    this.keyboardLikelyOpen.set(
+      this.editingFieldFocused() &&
+      (viewportOverlay > 80 || keyboardShrink > 90)
+    );
+  }
+
+  private getVisualViewportWidth(): number {
+    return Math.round(window.visualViewport?.width ?? window.innerWidth);
+  }
+
+  private getVisualViewportHeight(): number {
+    return Math.round(window.visualViewport?.height ?? window.innerHeight);
+  }
+
+  private isKeyboardField(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) {
+      return false;
+    }
+
+    if (target.isContentEditable) {
+      return true;
+    }
+
+    if (target instanceof HTMLTextAreaElement) {
+      return !target.disabled && !target.readOnly;
+    }
+
+    if (!(target instanceof HTMLInputElement)) {
+      return false;
+    }
+
+    const keyboardTypes = new Set([
+      'date',
+      'datetime-local',
+      'email',
+      'month',
+      'number',
+      'password',
+      'search',
+      'tel',
+      'text',
+      'time',
+      'url',
+      'week'
+    ]);
+
+    return !target.disabled && !target.readOnly && keyboardTypes.has(target.type);
   }
 
   private syncJobEventSubscription(): void {
@@ -817,7 +934,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
       return false;
     }
 
-    if (param.config?.startsWith('CHECK(')) {
+    if (this.isMatchingStatusParam(param)) {
       const status =
         this.paramStatuses()[param.partParamId] ??
         param.status ??
@@ -1184,11 +1301,16 @@ export class JobComponent implements OnChanges, AfterViewInit {
   private getParamColumnKey(param: JobPartParam): string {
     const type =
       param.config?.startsWith('SIGN(') ? 'SIGN' :
-        param.config?.startsWith('CHECK(') ? 'CHECK' :
+        this.isMatchingStatusParam(param) ? 'CHECK' :
           param.config?.startsWith('AWAIT(') ? 'AWAIT' :
             'VALUE';
 
     return `${param.name}|${type}`;
+  }
+
+  private isMatchingStatusParam(param: JobPartParam): boolean {
+    const config = param.config ?? '';
+    return config.startsWith('CHECK(') || config.startsWith('RANGE(');
   }
 
   private getMachinePackGroupKey(
@@ -1273,7 +1395,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
           return false;
         }
 
-        if (param.config?.startsWith('CHECK(')) {
+        if (this.isMatchingStatusParam(param)) {
           return status !== ParamStatus.INITIALISED;
         }
 
@@ -1314,7 +1436,7 @@ export class JobComponent implements OnChanges, AfterViewInit {
           return false;
         }
 
-        if (param.config?.startsWith('CHECK(')) {
+        if (this.isMatchingStatusParam(param)) {
           return status !== ParamStatus.INITIALISED;
         }
 

@@ -263,6 +263,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                 rec.getPitch(),
                 rec.getEdge(),
                 rec.getFinish(),
+                rec.getMicrons(),
                 rec.getProfile(),
                 rec.getMaterial(),
                 rec.getOwner(),
@@ -365,6 +366,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .set(PRODUCTS.PITCH, product.pitch())
                     .set(PRODUCTS.RACK_TYPE, product.rackType())
                     .set(PRODUCTS.FINISH, product.finish())
+                    .set(PRODUCTS.MICRONS, product.microns())
                     .set(PRODUCTS.PACK_SIZE, product.packSize())
                     .set(PRODUCTS.FREE_ISSUE, product.freeIssue())
                     .set(PRODUCTS.ENABLED, product.enabled())
@@ -421,6 +423,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     product.pitch(),
                     product.edge(),
                     product.finish(),
+                    product.microns(),
                     product.profile(),
                     product.material(),
                     product.owner(),
@@ -1136,31 +1139,31 @@ public class DatabaseServiceImpl implements DatabaseService {
             }
 
             return outerDsl
-                        .select(
-                                JOB_PART_OPERATION_DELAY.DELAYED_AT,
-                                JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID,
-                                MACHINES.NAME,
-                                JOB_PART_OPERATION_DELAY.REASON,
-                                JOB_PART_OPERATION_DELAY.OLD_PLANNED_START_AT,
-                                JOB_PART_OPERATION_DELAY.NEW_PLANNED_START_AT
-                        )
-                        .from(JOB_PART_OPERATION_DELAY)
-                        .join(MACHINES)
-                        .on(MACHINES.ID.eq(JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID))
-                        .where(condition)
-                        .orderBy(
-                                JOB_PART_OPERATION_DELAY.DELAYED_AT.desc(),
-                                JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID.asc()
-                        )
-                        .limit(limit)
-                        .fetch(record -> new ScheduleDelayView(
-                                record.get(JOB_PART_OPERATION_DELAY.DELAYED_AT),
-                                record.get(JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID),
-                                record.get(MACHINES.NAME),
-                                record.get(JOB_PART_OPERATION_DELAY.REASON),
-                                record.get(JOB_PART_OPERATION_DELAY.OLD_PLANNED_START_AT),
-                                record.get(JOB_PART_OPERATION_DELAY.NEW_PLANNED_START_AT)
-                        ));
+                    .select(
+                            JOB_PART_OPERATION_DELAY.DELAYED_AT,
+                            JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID,
+                            MACHINES.NAME,
+                            JOB_PART_OPERATION_DELAY.REASON,
+                            JOB_PART_OPERATION_DELAY.OLD_PLANNED_START_AT,
+                            JOB_PART_OPERATION_DELAY.NEW_PLANNED_START_AT
+                    )
+                    .from(JOB_PART_OPERATION_DELAY)
+                    .join(MACHINES)
+                    .on(MACHINES.ID.eq(JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID))
+                    .where(condition)
+                    .orderBy(
+                            JOB_PART_OPERATION_DELAY.DELAYED_AT.desc(),
+                            JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID.asc()
+                    )
+                    .limit(limit)
+                    .fetch(record -> new ScheduleDelayView(
+                            record.get(JOB_PART_OPERATION_DELAY.DELAYED_AT),
+                            record.get(JOB_PART_OPERATION_DELAY.OLD_MACHINE_ID),
+                            record.get(MACHINES.NAME),
+                            record.get(JOB_PART_OPERATION_DELAY.REASON),
+                            record.get(JOB_PART_OPERATION_DELAY.OLD_PLANNED_START_AT),
+                            record.get(JOB_PART_OPERATION_DELAY.NEW_PLANNED_START_AT)
+                    ));
         });
     }
 
@@ -1508,7 +1511,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                     }
                 } else if (Objects.equals(scheduleDetails.getFirstOffJobPartParamId(),
                         signOffParamId)) {
-                    Boolean firstOffQcRequired = innerDsl.select(JOB_PART_OPERATION.FIRST_OFF_JOB_QC)
+                    Boolean firstOffQcRequired = innerDsl.select(
+                                    JOB_PART_OPERATION.FIRST_OFF_JOB_QC)
                             .from(JOB_PART_OPERATION)
                             .where(JOB_PART_OPERATION.ID.eq(operationId))
                             .fetchOne(JOB_PART_OPERATION.FIRST_OFF_JOB_QC);
@@ -2711,7 +2715,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 .and(DSL.exists(
                                         DSL.selectOne()
                                                 .from(JOB_PART_OPERATION)
-                                                .where(JOB_PART_OPERATION.JOB_PART_ID.eq(JOB_PART.ID))
+                                                .where(JOB_PART_OPERATION.JOB_PART_ID.eq(
+                                                        JOB_PART.ID))
                                                 .and(JOB_PART_OPERATION.SCHEDULED_FOR_DATE.eq(to))
                                 ))
                 );
@@ -2932,7 +2937,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                                         JobStatus.READY.getCode())
                                 .or(
                                         JOB_PART_OPERATION.STATUS.eq(JobStatus.COMPLETED.getCode())
-                                                .and(JOB_PART_OPERATION.SCHEDULED_FOR_DATE.eq(toDate))
+                                                .and(JOB_PART_OPERATION.SCHEDULED_FOR_DATE.eq(
+                                                        toDate))
                                 ));
             }
 
@@ -3248,7 +3254,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                                                 Math.ceilDiv(jobPart.quantity(), product.packSize())))
                                         .mapToObj(Long::toString).toList();
                             } else if ((usage & ProductServiceImpl.USAGE_PER_PALLET) > 0) {
-                                packs = Collections.singletonList(palletNameProvider.apply(jobPart));
+                                packs = Collections.singletonList(
+                                        palletNameProvider.apply(jobPart));
                             } else {
                                 packs = Collections.singletonList(null);
                             }
@@ -3435,7 +3442,8 @@ public class DatabaseServiceImpl implements DatabaseService {
         }
 
         if (existing.getActualStartAt() != null || existing.getActualFinishAt() != null) {
-            throw new DataException("Scheduled job part cannot be rescheduled once it has started.");
+            throw new DataException(
+                    "Scheduled job part cannot be rescheduled once it has started.");
         }
 
         boolean changed = !Objects.equals(existing.getScheduledForDate(), jobPart.scheduledDate())
@@ -3517,7 +3525,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                 .execute();
 
         if (updated == 0) {
-            throw new DataException("Scheduled job part cannot be rescheduled once it has started.");
+            throw new DataException(
+                    "Scheduled job part cannot be rescheduled once it has started.");
         }
     }
 

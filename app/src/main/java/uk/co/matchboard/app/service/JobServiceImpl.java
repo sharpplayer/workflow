@@ -481,7 +481,8 @@ public class JobServiceImpl implements JobService {
     private ConfigValuePair evaluator(PhaseParamEvaluatorInput phaseParamEvaluatorInput) {
         if ((phaseParamEvaluatorInput.input() == ConfigurationServiceImpl.INPUT_JOB_CREATE)
                 || (phaseParamEvaluatorInput.input() == ConfigurationServiceImpl.INPUT_AT_SCHEDULE)
-                || phaseParamEvaluatorInput.paramConfig().startsWith("CHECK(")) {
+                || phaseParamEvaluatorInput.paramConfig().startsWith("CHECK(")
+                || phaseParamEvaluatorInput.paramConfig().startsWith("RANGE(")) {
             return configurationService.resolveConfig(phaseParamEvaluatorInput);
         }
         return new ConfigValuePair(phaseParamEvaluatorInput.paramConfig(), null);

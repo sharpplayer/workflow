@@ -136,7 +136,8 @@ public class ConfigurationServiceImpl implements ConfigurationService {
         }
 
         return databaseService.findConfig(config.name()).fold(
-                _ -> Result.failure(new InvalidConfigException("Configuration key already exists.")),
+                _ -> Result.failure(
+                        new InvalidConfigException("Configuration key already exists.")),
                 Result::failure,
                 () -> Result.of(true)
         );
@@ -173,7 +174,8 @@ public class ConfigurationServiceImpl implements ConfigurationService {
             Integer.parseInt(value);
             return Result.of(true);
         } catch (NumberFormatException _) {
-            return Result.failure(new InvalidConfigException("Configuration value must be an integer."));
+            return Result.failure(
+                    new InvalidConfigException("Configuration value must be an integer."));
         }
     }
 
@@ -189,7 +191,7 @@ public class ConfigurationServiceImpl implements ConfigurationService {
 
         return hasBlankItem
                 ? Result.failure(new InvalidConfigException(
-                        "Configuration list values cannot be blank."))
+                "Configuration list values cannot be blank."))
                 : Result.of(true);
     }
 
@@ -233,6 +235,19 @@ public class ConfigurationServiceImpl implements ConfigurationService {
                     config.substring(6, config.length() - 1), args.input(), args.quantity(),
                     args.pack()));
             return new ConfigValuePair("CHECK(" + resolve.value() + ")", resolve.value());
+        } else if (config.startsWith("RANGE(")) {
+            String rangeConfig = config.substring(6, config.length() - 1);
+            if (isNumberOrRange(rangeConfig)) {
+                return new ConfigValuePair("RANGE(" + rangeConfig + ")",
+                        isNumber(rangeConfig) ? rangeConfig : null);
+            }
+
+            ConfigValuePair resolve = resolveConfig(new PhaseParamEvaluatorInput(args.product(),
+                    rangeConfig, args.input(), args.quantity(),
+                    args.pack()));
+            String resolvedValue = resolve.value();
+            return new ConfigValuePair("RANGE(" + resolvedValue + ")",
+                    isNumber(resolvedValue) ? resolvedValue : null);
         } else if (config.startsWith("PRODUCT(")) {
             String prop = config.substring(8, config.length() - 1);
             if (prop.equals("format")) {
@@ -258,6 +273,18 @@ public class ConfigurationServiceImpl implements ConfigurationService {
         }
 
         return new ConfigValuePair(config, getDefaultInput(args.input()));
+    }
+
+    private static boolean isNumberOrRange(String value) {
+        return isNumber(value) || isRange(value);
+    }
+
+    private static boolean isNumber(String value) {
+        return value != null && value.trim().matches("-?\\d+(\\.\\d+)?");
+    }
+
+    private static boolean isRange(String value) {
+        return value != null && value.trim().matches("-?\\d+(\\.\\d+)?\\s*-\\s*-?\\d+(\\.\\d+)?");
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

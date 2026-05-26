@@ -1,4 +1,14 @@
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import {
+  AfterViewInit,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  input,
+  output,
+  signal,
+  ViewChild,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
@@ -33,6 +43,7 @@ import { ResetResult } from '../../../core/services/auth.service';
           [pattern]="isPin() ? '[0-9]*' : ''"
           [attr.inputmode]="isPin() ? 'numeric' : null"
           autocomplete="one-time-code"
+          #credentialInput
         />
         <span class="hint">{{ isPin() ? '4-digit PIN' : 'Password' }}</span>
       </div>
@@ -53,8 +64,10 @@ import { ResetResult } from '../../../core/services/auth.service';
   `,
   styleUrl: './reset.component.css'
 })
-export class LoginResetComponent {
+export class LoginResetComponent implements AfterViewInit {
   private readonly route = inject(ActivatedRoute, { optional: true });
+
+  @ViewChild('credentialInput') private credentialInput?: ElementRef<HTMLInputElement>;
 
   readonly username = input('');
   readonly mode = input<'password' | 'pin' | null>(null);
@@ -100,6 +113,12 @@ export class LoginResetComponent {
         const mode = params.get('mode');
         this.routeMode.set(mode === 'pin' ? 'pin' : mode === 'password' ? 'password' : null);
       });
+  }
+
+  ngAfterViewInit(): void {
+    queueMicrotask(() => {
+      this.credentialInput?.nativeElement.focus();
+    });
   }
 
   onCredentialChange(value: string): void {

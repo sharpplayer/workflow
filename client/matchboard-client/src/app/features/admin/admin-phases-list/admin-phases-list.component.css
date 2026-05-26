@@ -153,41 +153,6 @@
   accent-color: #d32f2f;
 }
 
-.phase-param-table {
-  width: auto;
-  box-shadow: none;
-  margin-top: 0;
-  border-collapse: collapse;
-  table-layout: auto;
-}
-
-.phase-param-table thead th {
-  padding: 4px 10px;
-  font-size: 0.7rem;
-  font-weight: 400;
-  color: #666;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  text-align: center;
-  border: 1px solid #e0e0e0;
-  background-color: #e8f0fb;
-}
-
-.phase-param-table tbody td {
-  padding: 8px 10px;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: #222;
-  text-align: center;
-  border: 1px solid #e0e0e0;
-  background-color: #ffffff;
-}
-
-.phase-param-table tbody tr:nth-child(even),
-.phase-param-table tbody tr:nth-child(odd) {
-  background-color: #ffffff;
-}
-
 button {
   padding: 4px 8px;
   border: none;
@@ -209,11 +174,9 @@ button:disabled {
   cursor: not-allowed;
 }
 
-textarea.special-instruction {
+input.special-instruction {
   width: 100%;
-  min-width: 150px;
-  max-width: 400px;
-  resize: vertical;
+  min-width: 360px;
   padding: 6px 8px;
   font: inherit;
   line-height: 1.4;
@@ -272,7 +235,7 @@ textarea.special-instruction {
 }
 
 .col-instruction {
-  width: 320px;
+  width: 55%;
 }
 
 .col-empty {

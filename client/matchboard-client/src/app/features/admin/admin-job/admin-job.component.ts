@@ -651,6 +651,7 @@ export class AdminJobComponent {
             normalized === 'string[]' ||
             normalized === 'int' ||
             normalized === 'float' ||
-            normalized === 'boolean';
+            normalized === 'boolean' ||
+            normalized.startsWith('range(');
     }
 }

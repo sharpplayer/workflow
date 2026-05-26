@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.springframework.lang.NonNull;
@@ -37,7 +39,7 @@ public class ProductServiceImpl implements ProductService {
     public static final int EXAMPLE_QUANTITY = 100;
     public static final String EXAMPLE_PACK = "1";
     public static final Product EXAMPLE_PRODUCT = new Product(0, "prod", "sage", 1234, 567, 8,
-            "pitch", "edge", "finish",
+            "pitch", "edge", "finish", "100-120",
             "profile", "material", "owner", 12,
             List.of(new ProductMachine(1, "machine1", 1, 1, 60, 10),
                     new ProductMachine(2, "machine2", 2, 1, 120, 10),
@@ -57,6 +59,9 @@ public class ProductServiceImpl implements ProductService {
     private record PhaseParamKey(int id, int order) {
 
     }
+
+    private final Pattern FINISH_PATTERN = Pattern.compile("^([^()]+)(?:\\(([^)]+)\\))?$");
+
 
     private final DatabaseService databaseService;
 
@@ -90,7 +95,8 @@ public class ProductServiceImpl implements ProductService {
                                                 .collect(Collectors.toMap(Machine::name,
                                                         Machine::group));
                                         Product existing = dbMap.get(sage.number());
-                                        Result<Product> expected = createProduct(sage, machineGroups);
+                                        Result<Product> expected = createProduct(sage,
+                                                machineGroups);
 
                                         if (existing != null) {
                                             return expected.flatMap(e -> {
@@ -245,6 +251,21 @@ public class ProductServiceImpl implements ProductService {
                     new BadValueException(product.number(), "Machinery", product.machinery(),
                             "Machinery required"));
         }
+        String finishValue = product.finish();
+
+        String finish;
+        String microns;
+        Matcher matcher = FINISH_PATTERN.matcher(finishValue);
+
+        if (matcher.matches()) {
+            finish = matcher.group(1).trim();
+            microns = matcher.group(2) != null ? matcher.group(2).trim() : "0";
+        } else {
+            return Result.failure(
+                    new BadValueException(product.number(), "Finish", finishValue,
+                            "Invalid finish format"));
+        }
+
         if (product.finish().isEmpty()) {
             return Result.failure(
                     new BadValueException(product.number(), "Finish", product.finish(),
@@ -266,12 +287,14 @@ public class ProductServiceImpl implements ProductService {
                 _ -> Collections.emptyList());
 
         if (configurationService.hasPossibleTypos(
-                productMachines.stream().map(ProductMachine::name).toList(), machineGroups.keySet())) {
+                productMachines.stream().map(ProductMachine::name).toList(),
+                machineGroups.keySet())) {
             return Result.failure(
                     new BadValueException(product.number(), "Machinery", product.machinery(),
                             "Possible typo in machinery"));
         }
-        for (int stepNumber : productMachines.stream().map(ProductMachine::stepNumber).distinct().toList()) {
+        for (int stepNumber : productMachines.stream().map(ProductMachine::stepNumber).distinct()
+                .toList()) {
             Set<String> groups = productMachines.stream()
                     .filter(machine -> machine.stepNumber() == stepNumber)
                     .map(machine -> machineGroups.get(machine.name()))
@@ -316,7 +339,8 @@ public class ProductServiceImpl implements ProductService {
                             thickness,
                             product.pitch(),
                             product.edge(),
-                            product.finish(),
+                            finish,
+                            microns,
                             product.profile(),
                             product.material(),
                             product.owner(),
