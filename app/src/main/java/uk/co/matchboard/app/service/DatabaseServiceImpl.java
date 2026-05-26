@@ -2175,6 +2175,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                         throw new DataException("Failed to insert Job, no ID returned");
                     }
 
+                    String initialPalletName = initialPalletNameProvider.apply(jobNumber);
                     int partNo = 1;
                     boolean autoScheduledAnyPart = false;
                     List<JobPart> jobParts = new ArrayList<>();
@@ -2224,16 +2225,15 @@ public class DatabaseServiceImpl implements DatabaseService {
                                     phaseNo, phase.specialInstructions(), status, "()", 0));
                             partParams.addAll(
                                     addParams(innerDsl, phase.phaseId(), partPhaseId, phaseNo,
-                                            expandProductPackParams(innerDsl, phase.phaseId(),
+                                            expandPackParams(innerDsl, phase.phaseId(),
                                                     phaseNo, part.quantity(), product.packSize(),
-                                                    params),
+                                                    initialPalletName, params),
                                             now).values());
                             phaseNo++;
                         }
                         int persistedPartStatus = autoScheduleNoMachinePhaseJobPart(
                                 innerDsl, jobId, partId, part, product, partStatus,
-                                paramConfigEvaluator, initialPalletNameProvider.apply(jobNumber),
-                                now);
+                                paramConfigEvaluator, initialPalletName, now);
                         autoScheduledAnyPart = autoScheduledAnyPart
                                 || persistedPartStatus != partStatus;
                         partNo++;
@@ -2332,6 +2332,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 .execute();
                     }
 
+                    String initialPalletName = initialPalletNameProvider.apply(jobNumber);
                     int partNo = 1;
                     boolean autoScheduledAnyPart = false;
                     List<JobPart> jobParts = new ArrayList<>();
@@ -2381,16 +2382,15 @@ public class DatabaseServiceImpl implements DatabaseService {
                                     phaseNo, phase.specialInstructions(), status, "()", 0));
                             partParams.addAll(
                                     addParams(innerDsl, phase.phaseId(), partPhaseId, phaseNo,
-                                            expandProductPackParams(innerDsl, phase.phaseId(),
+                                            expandPackParams(innerDsl, phase.phaseId(),
                                                     phaseNo, part.quantity(), product.packSize(),
-                                                    params),
+                                                    initialPalletName, params),
                                             now).values());
                             phaseNo++;
                         }
                         int persistedPartStatus = autoScheduleNoMachinePhaseJobPart(
                                 innerDsl, job.jobId(), partId, part, product, partStatus,
-                                paramConfigEvaluator, initialPalletNameProvider.apply(jobNumber),
-                                now);
+                                paramConfigEvaluator, initialPalletName, now);
                         autoScheduledAnyPart = autoScheduledAnyPart
                                 || persistedPartStatus != partStatus;
                         partNo++;
@@ -2613,20 +2613,32 @@ public class DatabaseServiceImpl implements DatabaseService {
         return partParams;
     }
 
-    private List<CreateJobPartParam> expandProductPackParams(DSLContext innerDsl, int phaseId,
-            int phaseNo, int quantity, int packSize, List<CreateJobPartParam> params) {
+    private List<CreateJobPartParam> expandPackParams(DSLContext innerDsl, int phaseId,
+            int phaseNo, int quantity, int packSize, String initialPalletName,
+            List<CreateJobPartParam> params) {
         Integer usage = innerDsl
                 .select(PHASE.USAGE)
                 .from(PHASE)
                 .where(PHASE.ID.eq(phaseId))
                 .fetchOne(PHASE.USAGE);
 
-        if (usage == null || (usage & ProductServiceImpl.USAGE_PER_PRODUCT_PACK) == 0) {
+        if (usage == null) {
             return params;
         }
 
-        int effectivePackSize = Math.max(1, packSize);
-        int packCount = Math.max(1, Math.ceilDiv(quantity, effectivePackSize));
+        List<String> packs;
+        if ((usage & ProductServiceImpl.USAGE_PER_PRODUCT_PACK) != 0) {
+            int effectivePackSize = Math.max(1, packSize);
+            int packCount = Math.max(1, Math.ceilDiv(quantity, effectivePackSize));
+            packs = LongStream.rangeClosed(1, packCount)
+                    .mapToObj(Long::toString)
+                    .toList();
+        } else if ((usage & ProductServiceImpl.USAGE_PER_PALLET) != 0) {
+            packs = Collections.singletonList(initialPalletName);
+        } else {
+            return params;
+        }
+
         Set<Integer> packedParamIds = params.stream()
                 .filter(param -> param.phaseNumber() == phaseNo)
                 .filter(param -> param.pack() != null && !param.pack().isBlank())
@@ -2659,7 +2671,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                 continue;
             }
 
-            for (int pack = 1; pack <= packCount; pack++) {
+            for (String pack : packs) {
                 expanded.add(new CreateJobPartParam(
                         param.paramId(),
                         param.phaseNumber(),
@@ -2669,7 +2681,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                         UUID.randomUUID(),
                         param.machineId(),
                         param.name(),
-                        String.valueOf(pack),
+                        pack,
                         param.input(),
                         param.order()));
             }
