@@ -42,6 +42,7 @@ export const UK_DATE_FORMATS = {
 export interface PhaseParamData {
   phaseId: number;
   phaseParamId: number;
+  clonedFromPhaseParamId?: number | null;
   phaseNumber: number;
   key: string;
   value: string;
@@ -59,6 +60,7 @@ export interface PhaseParamData {
 export interface PhaseParamSelected {
   phaseId: number;
   phaseParamId: number;
+  clonedFromPhaseParamId?: number | null;
   phaseNumber: number;
   key: string;
   value: string;
@@ -499,6 +501,7 @@ export class AdminPhaseParamComponent {
     const selected: PhaseParamSelected[] = this.filteredParams().map(p => ({
       phaseId: p.phaseId,
       phaseParamId: p.phaseParamId,
+      clonedFromPhaseParamId: p.clonedFromPhaseParamId,
       phaseNumber: p.phaseNumber,
       key: p.key,
       value: p.value,

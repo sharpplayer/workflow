@@ -122,5 +122,5 @@ java {
 
 application {
     // Define the main class for the application.
-    mainClass = "uk.co.matchboard.App"
+    mainClass = "uk.co.matchboard.app.App"
 }

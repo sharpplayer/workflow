@@ -31,7 +31,7 @@ spring:
   cloud:
     vault:
       ssl:
-        trust-store: file:vault/cert/vault.pem
+        trust-store: ${VAULT_TRUST_STORE:file:vault/cert/vault.pem}
         trust-store-type: PEM
       host: localhost
       port: 8200

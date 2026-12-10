@@ -22,6 +22,20 @@ button:disabled {
 .actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 4px;
   margin-top: 8px;
+}
+
+.phase-update-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  font-size: 14px;
+}
+
+.phase-update-scope select {
+  min-width: 240px;
+  padding: 4px 6px;
 }

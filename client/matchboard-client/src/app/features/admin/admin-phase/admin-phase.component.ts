@@ -10,6 +10,10 @@ type MachineScope = 'na' | 'all' | 'specific';
 
 interface EditablePhase {
   id: number;
+  clonedFromPhaseId?: number | null;
+  sourcePhaseId?: number;
+  hasDefinitionChanges?: boolean;
+  hasBreakingChanges?: boolean;
   description: string;
   order: number;
   params: EditableParam[];
@@ -22,6 +26,7 @@ interface EditablePhase {
 
 interface EditableParam {
   id: number;
+  clonedFromPhaseParamId?: number | null;
   input: number;
   paramName: string;
   paramConfig: string;
@@ -373,11 +378,16 @@ export class AdminPhaseComponent implements OnInit {
 
     return {
       id: phase.id,
+      clonedFromPhaseId: phase.clonedFromPhaseId,
+      sourcePhaseId: phase.sourcePhaseId,
+      hasDefinitionChanges: phase.hasDefinitionChanges,
+      hasBreakingChanges: phase.hasBreakingChanges,
       description: phase.description,
       order: phase.order,
       params: phase.params.map((pp, i) => ({
         phaseId: phase.id,
         phaseParamId: pp.id || i + 1,
+        clonedFromPhaseParamId: pp.clonedFromPhaseParamId,
         phaseNumber: phase.order,
         input: pp.input,
         paramName: pp.paramName,
@@ -392,10 +402,15 @@ export class AdminPhaseComponent implements OnInit {
   private fromPhase(p: Phase, expanded: boolean): EditablePhase {
     return {
       id: p.id,
+      clonedFromPhaseId: p.clonedFromPhaseId,
+      sourcePhaseId: p.sourcePhaseId,
+      hasDefinitionChanges: p.hasDefinitionChanges,
+      hasBreakingChanges: p.hasBreakingChanges,
       description: p.description,
       order: p.order,
       params: p.params.map(pp => ({
         id: pp.phaseParamId,
+        clonedFromPhaseParamId: pp.clonedFromPhaseParamId,
         paramName: pp.paramName,
         paramConfig: pp.paramConfig,
         paramEvaluation: pp.evaluation,
@@ -430,16 +445,36 @@ export class AdminPhaseComponent implements OnInit {
       this.addParam(phase);
     }
 
-    let result: Phase;
+    const changedPhase = this.toPhase(phase);
+    const originalPhase = this.findSnapshotPhase(phase);
+    const isBreaking = phase.editing === 'create' || !originalPhase
+      ? true
+      : this.hasBreakingChanges(originalPhase, changedPhase);
 
-    if (phase.editing === 'create') {
-      result = await this.productService.createPhase(this.toPhase(phase));
-    } else {
-      result = await this.productService.createPhase(this.toPhase(phase));
-      // result = await this.productService.updatePhase(this.toPhase(phase));
+    if (!isBreaking && phase.editing === 'edit') {
+      const result = await this.productService.updatePhaseLabels(changedPhase);
+      const updatedPhase = this.fromPhase(result, false);
+
+      this.editablePhases.set(
+        this.editablePhases().map(p => p.id === phase.id ? updatedPhase : p)
+      );
+      this.clearNewParamFields();
+      return;
     }
 
-    const newPhase = this.fromPhase(result, false);
+    const newPhase = this.fromPhase({
+      ...changedPhase,
+      params: changedPhase.params.map(param => ({
+        ...param,
+        clonedFromPhaseParamId: this.hasSnapshotParam(originalPhase, param.phaseParamId)
+          ? param.phaseParamId
+          : null
+      })),
+      sourcePhaseId: phase.editing === 'edit' ? phase.id : undefined,
+      clonedFromPhaseId: phase.editing === 'edit' ? phase.id : null,
+      hasDefinitionChanges: true,
+      hasBreakingChanges: isBreaking
+    }, false);
 
     if (phase.editing === 'create') {
       this.editablePhases.set([
@@ -452,6 +487,36 @@ export class AdminPhaseComponent implements OnInit {
       );
     }
 
+    this.clearNewParamFields();
+  }
+
+  private findSnapshotPhase(phase: EditablePhase): EditablePhase | null {
+    return this.snapshot.find(p => p.id === phase.id) ?? null;
+  }
+
+  private hasSnapshotParam(phase: EditablePhase | null, paramId: number): boolean {
+    return !!phase?.params.some(param => param.id === paramId);
+  }
+
+  private hasBreakingChanges(before: EditablePhase, after: Phase): boolean {
+    const beforeParams = before.params;
+    const afterParams = after.params;
+
+    if (beforeParams.length !== afterParams.length) return true;
+    if (before.usage !== after.usage) return true;
+    if (JSON.stringify(before.machineIds ?? null) !== JSON.stringify(after.machineIds ?? null)) return true;
+
+    return beforeParams.some((param, index) => {
+      const next = afterParams[index];
+
+      return !next ||
+        param.id !== next.phaseParamId ||
+        param.input !== next.input ||
+        param.paramConfig !== next.paramConfig;
+    });
+  }
+
+  private clearNewParamFields(): void {
     this.newParamName = '';
     this.newParamInput = this.INPUT_JOB_CREATE;
     this.newParamValue = '';
@@ -490,6 +555,7 @@ export class AdminPhaseComponent implements OnInit {
 
     phase.params.push({
       id: Number(String(Date.now()).slice(-6)),
+      clonedFromPhaseParamId: null,
       paramName: this.newParamName,
       input: this.newParamInput,
       paramConfig: this.newParamValue,

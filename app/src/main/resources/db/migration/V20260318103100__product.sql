@@ -71,11 +71,12 @@ CREATE TABLE product_machines
 
 CREATE TABLE phase
 (
-    id          SERIAL PRIMARY KEY,
-    description TEXT    NOT NULL,
-    usage       INTEGER NOT NULL,
-    machine_ids INTEGER[] NOT NULL DEFAULT '{}',
-    enabled     BOOLEAN NOT NULL DEFAULT TRUE
+    id                   SERIAL PRIMARY KEY,
+    description          TEXT    NOT NULL,
+    usage                INTEGER NOT NULL,
+    machine_ids          INTEGER[] NOT NULL DEFAULT '{}',
+    cloned_from_phase_id INTEGER NULL REFERENCES phase(id),
+    enabled              BOOLEAN NOT NULL DEFAULT TRUE
 );
 
 CREATE TABLE product_phase
@@ -89,12 +90,13 @@ CREATE TABLE product_phase
 
 CREATE TABLE phase_param
 (
-    id       SERIAL PRIMARY KEY,
-    phase_id INTEGER NOT NULL,
-    name     TEXT    NOT NULL,
-    config   TEXT    NOT NULL,
-    input    INTEGER NOT NULL,
-    "order"  INTEGER NOT NULL
+    id                         SERIAL PRIMARY KEY,
+    phase_id                   INTEGER NOT NULL,
+    name                       TEXT    NOT NULL,
+    config                     TEXT    NOT NULL,
+    input                      INTEGER NOT NULL,
+    cloned_from_phase_param_id INTEGER NULL REFERENCES phase_param(id),
+    "order"                    INTEGER NOT NULL
 );
 
 CREATE INDEX idx_phase_param_phase_id_input_order

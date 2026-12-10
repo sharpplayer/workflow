@@ -183,9 +183,26 @@ public class ProductServiceImpl implements ProductService {
         // Some validation here!
         return databaseService.createPhase(phase).map(p -> buildPhases(EXAMPLE_PRODUCT,
                 p.params().stream()
-                        .map(pm -> new PhaseParam(EXAMPLE_PRODUCT.id(), EXAMPLE_PRODUCT.name(),
+                        .map(pm -> new PhaseParam(p.id(), p.description(),
                                 pm.phaseParamId(), pm.paramName(),
-                                pm.paramConfig(), pm.input(), 0, 0, 0, Collections.emptyList()))
+                                pm.paramConfig(), pm.input(), 0, 0, p.usage(), p.machineIds(),
+                                p.clonedFromPhaseId(), pm.clonedFromPhaseParamId()))
+                        .toList(), true).getFirst());
+    }
+
+    @Override
+    public Result<Boolean> replacePhaseForAllProducts(int oldPhaseId, int newPhaseId) {
+        return databaseService.replacePhaseForAllProducts(oldPhaseId, newPhaseId);
+    }
+
+    @Override
+    public Result<Phase> updatePhaseLabels(int phaseId, CreatePhase phase) {
+        return databaseService.updatePhaseLabels(phaseId, phase).map(p -> buildPhases(EXAMPLE_PRODUCT,
+                p.params().stream()
+                        .map(pm -> new PhaseParam(p.id(), p.description(),
+                                pm.phaseParamId(), pm.paramName(),
+                                pm.paramConfig(), pm.input(), 0, 0, p.usage(), p.machineIds(),
+                                p.clonedFromPhaseId(), pm.clonedFromPhaseParamId()))
                         .toList(), true).getFirst());
     }
 
@@ -205,7 +222,7 @@ public class ProductServiceImpl implements ProductService {
                             product, params);
 
                     return new Phase(first.id(), first.description(), phaseDataList, first.order(),
-                            first.usage(), first.machineIds());
+                            first.usage(), first.machineIds(), first.clonedFromPhaseId());
                 })
                 .sorted(comparator)
                 .collect(Collectors.toList());
@@ -221,7 +238,8 @@ public class ProductServiceImpl implements ProductService {
                         pp.input(),
                         configurationService.resolveConfig(
                                 new PhaseParamEvaluatorInput(product, pp.paramConfig(), pp.input(),
-                                        EXAMPLE_QUANTITY, EXAMPLE_PACK)).value()))
+                                        EXAMPLE_QUANTITY, EXAMPLE_PACK)).value(),
+                        pp.clonedFromPhaseParamId()))
                 .collect(Collectors.toList());
     }
 

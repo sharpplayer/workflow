@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject, input, output, signal, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { PhaseParam, ProductView } from '../../../core/services/product.service';
+import { FormsModule } from '@angular/forms';
+import { Phase, PhaseParam, ProductService, ProductView } from '../../../core/services/product.service';
 import { ConfigItem, ConfigService } from '../../../core/services/config.service';
 import { AdminProductListComponent } from '../admin-products-list/admin-products-list.component';
 import { AdminPhasesListComponent, JobPhase, PhasesSelected } from '../admin-phases-list/admin-phases-list.component';
@@ -19,7 +20,10 @@ export interface ProductSave {
     product: ProductView;
     phases: JobPhase[];
     params: PhaseParamSelected[];
+    phaseUpdateScope: PhaseUpdateScope | null;
 }
+
+export type PhaseUpdateScope = 'job-only' | 'current-product' | 'all-products';
 
 export const PHASE_PARAM_ID_QUANTITY = -1;
 export const PHASE_PARAM_ID_PAYMENT = -2;
@@ -152,6 +156,7 @@ export const PHASE_PARAM_MAP: Map<number, PhaseParam> = new Map([
     standalone: true,
     imports: [
         CommonModule,
+        FormsModule,
         AdminProductListComponent,
         AdminPhasesListComponent,
         AdminPhaseParamComponent
@@ -169,11 +174,13 @@ export const PHASE_PARAM_MAP: Map<number, PhaseParam> = new Map([
 
             @if ((selectedPart()?.product ?? manualSelectedProduct()) && hasResults) {
                 <admin-phases-list
+                    #phasesList
                     [productId]="(selectedPart()?.product ?? manualSelectedProduct())!.id"
                     [machineFilter]="(selectedPart()?.product ?? manualSelectedProduct())!.machineIds"
                     [readOnly]="readOnly()"
                     [phaseUsageFilter]="phaseUsageFilter()"
                     (phasesSelected)="phaseSelected($event)"
+                    (productPhasesChanged)="onProductPhasesChanged($event)"
                 />
 
                 <admin-phase-param
@@ -185,6 +192,22 @@ export const PHASE_PARAM_MAP: Map<number, PhaseParam> = new Map([
                 />
 
                 <div class="actions">
+                    @if (!readOnly() && productPhasesChanged()) {
+                        <label class="phase-update-scope">
+                            Phase updates
+                            <select
+                                [ngModel]="phaseUpdateScope()"
+                                (ngModelChange)="phaseUpdateScope.set($event)"
+                            >
+                                <option [ngValue]="null">Select how to save phase changes</option>
+                                <option value="job-only">Update this job only</option>
+                                <option value="current-product">Update this product only</option>
+                                @if (hasPhaseDefinitionChanges()) {
+                                    <option value="all-products">Update all products using edited phases</option>
+                                }
+                            </select>
+                        </label>
+                    }
                     <button (click)="cancelAdd()">Cancel</button>
                     @if (!readOnly()) {
                         <button [disabled]="!canAddProduct()" (click)="addProduct()">
@@ -200,12 +223,15 @@ export const PHASE_PARAM_MAP: Map<number, PhaseParam> = new Map([
 export class AdminJobComponent {
     private configService = inject(ConfigService);
     private promptService = inject(PromptService);
+    private productService = inject(ProductService);
 
     manualSelectedProduct = signal<ProductView | null>(null);
     phaseParamsToShow = signal<PhaseParamData[]>([]);
     selectedPhases = signal<JobPhase[]>([]);
     lastParamsSelected = signal<PhaseParamSelected[] | null>(null);
     validationErrors = signal<PhaseParamValidationError[]>([]);
+    productPhasesChanged = signal(false);
+    phaseUpdateScope = signal<PhaseUpdateScope | null>(null);
 
     productSave = output<ProductSave>();
     cancel = output<void>();
@@ -215,7 +241,11 @@ export class AdminJobComponent {
 
     private editSnapshot = computed(() => JSON.stringify({
         productId: this.effectiveSelectedProduct()?.id ?? null,
-        phaseIds: this.selectedPhases().map(p => p.phase.id),
+        phases: this.selectedPhases().map(p => ({
+            id: p.phase.id,
+            specialInstruction: p.specialInstruction,
+            order: p.order
+        })),
         params: this.lastParamsSelected() ?? []
     }));
 
@@ -259,6 +289,9 @@ export class AdminJobComponent {
     hasSelectedPhases = computed(() => this.selectedPhases().length > 0);
     isEditing = computed(() => !!this.selectedPart());
     buttonText = computed(() => this.isEditing() ? 'Update Job Part' : 'Add Job Part');
+    hasPhaseDefinitionChanges = computed(() =>
+        this.selectedPhases().some(jp => jp.phase.hasBreakingChanges)
+    );
     phaseUsageFilter = computed(() => {
         const isToCallOffStockOrder = this.isCallOffSelected();
         const isFromCallOffStock = this.isAllocateFromStockSelected();
@@ -291,6 +324,7 @@ export class AdminJobComponent {
     });
 
     @ViewChild('productsList') productsList!: AdminProductListComponent;
+    @ViewChild('phasesList') phasesList?: AdminPhasesListComponent;
 
     canAddProduct = computed(() => {
         if (!this.hasSelectedPhases()) return false;
@@ -299,6 +333,7 @@ export class AdminJobComponent {
         if (!params) return false;
 
         if (this.getValidationErrors(params).length > 0) return false;
+        if (this.productPhasesChanged() && !this.phaseUpdateScope()) return false;
 
         return !this.isEditing() || this.hasUnsavedChanges();
     });
@@ -334,10 +369,16 @@ export class AdminJobComponent {
         this.phaseParamsToShow.set([]);
         this.selectedPhases.set([]);
         this.lastParamsSelected.set(null);
+        this.productPhasesChanged.set(false);
+        this.phaseUpdateScope.set(null);
     }
 
     async phaseSelected(phases: PhasesSelected): Promise<void> {
         this.selectedPhases.set(phases.phases);
+
+        if (this.phaseUpdateScope() === 'all-products' && !this.hasPhaseDefinitionChanges()) {
+            this.phaseUpdateScope.set(null);
+        }
 
         const cross = this.crossJobParams();
         const selected = this.selectedPart();
@@ -479,11 +520,22 @@ export class AdminJobComponent {
         }
     }
 
-    addProduct(): void {
+    onProductPhasesChanged(changed: boolean): void {
+        this.productPhasesChanged.set(changed);
+
+        if (!changed) {
+            this.phaseUpdateScope.set(null);
+        } else if (this.phaseUpdateScope() === 'all-products' && !this.hasPhaseDefinitionChanges()) {
+            this.phaseUpdateScope.set(null);
+        }
+    }
+
+    async addProduct(): Promise<void> {
         if (this.readOnly()) return;
 
         const product = this.effectiveSelectedProduct();
-        const params = this.lastParamsSelected()?.slice() ?? [];
+        let params = this.lastParamsSelected()?.slice() ?? [];
+        let phases = this.selectedPhases();
 
         if (!product) {
             console.error('No product selected!');
@@ -497,11 +549,50 @@ export class AdminJobComponent {
             return;
         }
 
+        const scope = this.productPhasesChanged() ? this.phaseUpdateScope() : null;
+
+        if (this.productPhasesChanged() && !scope) {
+            console.error('Phase update scope must be selected.');
+            return;
+        }
+
+        try {
+            const materialized = await this.materializePhaseChanges(phases, params, scope);
+            phases = materialized.phases;
+            params = materialized.params;
+
+            if (scope === 'all-products') {
+                await Promise.all(
+                    materialized.templateReplacements.map(replacement =>
+                        this.productService.replacePhaseForAllProducts(
+                            replacement.oldPhaseId,
+                            replacement.newPhaseId
+                        )
+                    )
+                );
+            }
+
+            if (scope === 'current-product' || scope === 'all-products') {
+                await this.productService.savePhases(
+                    product.id,
+                    phases.map(jp => ({
+                        ...jp.phase,
+                        order: jp.order
+                    }))
+                );
+                this.phasesList?.markProductPhasesClean();
+            }
+        } catch (err) {
+            console.error('Failed to save phase updates', err);
+            return;
+        }
+
         this.productSave.emit({
             mode: this.isEditing() ? 'update' : 'add',
             product,
-            phases: this.selectedPhases(),
-            params
+            phases,
+            params,
+            phaseUpdateScope: scope
         });
 
         this.productsList.clearFilter();
@@ -518,6 +609,8 @@ export class AdminJobComponent {
         this.pendingEditHydration = true;
         this.selectedPhases.set([...job.phases]);
         this.lastParamsSelected.set(job.params.map(p => ({ ...p })));
+        this.productPhasesChanged.set(false);
+        this.phaseUpdateScope.set(null);
     }
 
     private canDiscardChanges(): Promise<boolean> {
@@ -604,8 +697,9 @@ export class AdminJobComponent {
     private toSelectedParam(param: PhaseParamData): PhaseParamSelected {
         return {
             phaseId: param.phaseId,
-            phaseParamId: param.phaseParamId,
-            phaseNumber: param.phaseNumber,
+        phaseParamId: param.phaseParamId,
+        clonedFromPhaseParamId: param.clonedFromPhaseParamId,
+        phaseNumber: param.phaseNumber,
             key: param.key,
             value: param.value,
             input: param.input,
@@ -723,7 +817,91 @@ export class AdminJobComponent {
         this.validationErrors.set([]);
         this.hasResults = true;
         this.pendingEditHydration = false;
+        this.productPhasesChanged.set(false);
+        this.phaseUpdateScope.set(null);
         this.markClean();
+    }
+
+    private async materializePhaseChanges(
+        phases: JobPhase[],
+        params: PhaseParamSelected[],
+        scope: PhaseUpdateScope | null
+    ): Promise<{
+        phases: JobPhase[];
+        params: PhaseParamSelected[];
+        templateReplacements: { oldPhaseId: number; newPhaseId: number }[];
+    }> {
+        if (!scope) {
+            return { phases, params, templateReplacements: [] };
+        }
+
+        let nextPhases = phases.map(jp => ({
+            ...jp,
+            phase: {
+                ...jp.phase,
+                params: [...jp.phase.params]
+            }
+        }));
+        let nextParams = params.map(p => ({ ...p }));
+        const templateReplacements: { oldPhaseId: number; newPhaseId: number }[] = [];
+
+        for (const jp of nextPhases) {
+            if (!jp.phase.hasBreakingChanges) continue;
+
+            const originalPhase = jp.phase;
+            const sourcePhaseId = originalPhase.sourcePhaseId ?? originalPhase.id;
+            const savedPhase = await this.productService.createPhase({
+                ...originalPhase,
+                clonedFromPhaseId: sourcePhaseId,
+                params: originalPhase.params.map(param => ({
+                    ...param,
+                    clonedFromPhaseParamId: param.clonedFromPhaseParamId ?? null
+                }))
+            });
+
+            nextParams = this.replacePhaseParamIds(nextParams, originalPhase, savedPhase);
+
+            if (scope === 'all-products') {
+                templateReplacements.push({
+                    oldPhaseId: sourcePhaseId,
+                    newPhaseId: savedPhase.id
+                });
+            }
+
+            jp.phase = {
+                ...savedPhase,
+                order: originalPhase.order
+            };
+        }
+
+        return { phases: nextPhases, params: nextParams, templateReplacements };
+    }
+
+    private replacePhaseParamIds(
+        params: PhaseParamSelected[],
+        originalPhase: Phase,
+        savedPhase: Phase
+    ): PhaseParamSelected[] {
+        const paramIdMap = new Map<number, number>();
+
+        originalPhase.params.forEach((param, index) => {
+            const savedParam = savedPhase.params[index];
+
+            if (savedParam) {
+                paramIdMap.set(param.phaseParamId, savedParam.phaseParamId);
+            }
+        });
+
+        return params.map(param => {
+            if (param.phaseId !== originalPhase.id) return param;
+
+            return {
+                ...param,
+                phaseId: savedPhase.id,
+                phaseParamId: paramIdMap.get(param.phaseParamId) ?? param.phaseParamId,
+                clonedFromPhaseParamId: param.phaseParamId
+            };
+        });
     }
 
     isPrimitive(config: string) {

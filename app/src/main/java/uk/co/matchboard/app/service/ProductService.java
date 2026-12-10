@@ -19,4 +19,8 @@ public interface ProductService {
     Result<Phase> getResolvedPhase(int productId, int phaseId);
 
     Result<Phase> createPhase(CreatePhase phase);
+
+    Result<Phase> updatePhaseLabels(int phaseId, CreatePhase phase);
+
+    Result<Boolean> replacePhaseForAllProducts(int oldPhaseId, int newPhaseId);
 }

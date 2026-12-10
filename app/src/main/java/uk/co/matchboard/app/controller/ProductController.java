@@ -60,4 +60,20 @@ public class ProductController {
                 .fold(ResponseEntity::ok, ExceptionHandler::toResponse);
     }
 
+    @PutMapping("/phases/{phaseId}/labels")
+    public ResponseEntity<?> updatePhaseLabels(
+            @PathVariable int phaseId,
+            @RequestBody CreatePhase phase) {
+        return productService.updatePhaseLabels(phaseId, phase)
+                .fold(ResponseEntity::ok, ExceptionHandler::toResponse);
+    }
+
+    @PutMapping("/phases/{oldPhaseId}/replacement/{newPhaseId}")
+    public ResponseEntity<?> replacePhaseForAllProducts(
+            @PathVariable int oldPhaseId,
+            @PathVariable int newPhaseId) {
+        return productService.replacePhaseForAllProducts(oldPhaseId, newPhaseId)
+                .fold(ResponseEntity::ok, ExceptionHandler::toResponse);
+    }
+
 }

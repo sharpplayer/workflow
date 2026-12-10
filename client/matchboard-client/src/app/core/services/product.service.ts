@@ -15,6 +15,7 @@ export interface ProductView {
 export interface PhaseParam {
   phaseId: number,
   phaseParamId: number,
+  clonedFromPhaseParamId?: number | null,
   phaseNumber: number,
   paramName: string,
   paramConfig: string,
@@ -34,6 +35,10 @@ export interface Phase {
   order: number,
   usage: number,
   machineIds: number[] | null,
+  clonedFromPhaseId?: number | null,
+  sourcePhaseId?: number,
+  hasDefinitionChanges?: boolean,
+  hasBreakingChanges?: boolean,
 }
 
 export interface ProductMachine {
@@ -100,7 +105,19 @@ export class ProductService {
 
   async createPhase(phase: Phase): Promise<Phase> {
     return await firstValueFrom(
-      this.http.post<Phase>(`${API_BASE_URL}/api/phases`, { description: phase.description, params: phase.params }, { withCredentials: true })
+      this.http.post<Phase>(`${API_BASE_URL}/api/phases`, { description: phase.description, params: phase.params, usage: phase.usage, machineIds: phase.machineIds ?? [], clonedFromPhaseId: phase.clonedFromPhaseId ?? null }, { withCredentials: true })
+    );
+  }
+
+  async replacePhaseForAllProducts(oldPhaseId: number, newPhaseId: number): Promise<void> {
+    await firstValueFrom(
+      this.http.put(`${API_BASE_URL}/api/phases/${oldPhaseId}/replacement/${newPhaseId}`, {}, { withCredentials: true })
+    );
+  }
+
+  async updatePhaseLabels(phase: Phase): Promise<Phase> {
+    return await firstValueFrom(
+      this.http.put<Phase>(`${API_BASE_URL}/api/phases/${phase.id}/labels`, { description: phase.description, params: phase.params, usage: phase.usage, machineIds: phase.machineIds ?? [], clonedFromPhaseId: phase.clonedFromPhaseId ?? null }, { withCredentials: true })
     );
   }
 

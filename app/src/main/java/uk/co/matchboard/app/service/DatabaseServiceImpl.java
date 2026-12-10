@@ -281,7 +281,9 @@ public class DatabaseServiceImpl implements DatabaseService {
                 record.get(PHASE_PARAM.ID), record.get(PHASE_PARAM.NAME),
                 record.get(PHASE_PARAM.CONFIG), record.get(PHASE_PARAM.INPUT), productPhaseOrder,
                 record.get(PHASE_PARAM.ORDER), record.get(PHASE.USAGE),
-                Arrays.asList(record.get(PHASE.MACHINE_IDS)));
+                Arrays.asList(record.get(PHASE.MACHINE_IDS)),
+                record.get(PHASE.CLONED_FROM_PHASE_ID),
+                record.get(PHASE_PARAM.CLONED_FROM_PHASE_PARAM_ID));
     }
 
     private static PhaseParam getResolvablePhaseParam(String description, Record record) {
@@ -289,7 +291,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                 record.get(PHASE_PARAM.ID), record.get(PHASE_PARAM.NAME),
                 record.get(PHASE_PARAM.CONFIG), record.get(PHASE_PARAM.INPUT), 0,
                 record.get(PHASE_PARAM.ORDER), 0,
-                Collections.emptyList());
+                Collections.emptyList(), null, record.get(PHASE_PARAM.CLONED_FROM_PHASE_PARAM_ID));
     }
 
     @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
@@ -1337,7 +1339,8 @@ public class DatabaseServiceImpl implements DatabaseService {
     @Override
     public Result<List<PhaseParam>> getPhases(int productId) {
         return TryUtils.tryCatch(() ->
-                outerDsl.select(PHASE.ID, PHASE.DESCRIPTION, PHASE.USAGE, PHASE.MACHINE_IDS)
+                outerDsl.select(PHASE.ID, PHASE.DESCRIPTION, PHASE.USAGE, PHASE.MACHINE_IDS,
+                                PHASE.CLONED_FROM_PHASE_ID)
                         .select(PRODUCT_PHASE.ORDER)
                         .select(PHASE_PARAM.fields())
                         .from(PRODUCT_PHASE)
@@ -1353,14 +1356,21 @@ public class DatabaseServiceImpl implements DatabaseService {
             backoff = @Backoff(delay = 500, multiplier = 2.0))
     @Override
     public Result<List<PhaseParam>> getPhases() {
-        return TryUtils.tryCatch(() ->
-                outerDsl.select(PHASE.fields())
+        return TryUtils.tryCatch(() -> {
+            var childPhase = PHASE.as("child_phase");
+
+            return outerDsl.select(PHASE.fields())
                         .select(PHASE_PARAM.fields())
                         .from(PHASE)
                         .leftJoin(PHASE_PARAM).on(PHASE_PARAM.PHASE_ID.eq(PHASE.ID))
                         .where(PHASE.ENABLED.eq(true))
+                        .andNotExists(outerDsl.selectOne()
+                                .from(childPhase)
+                                .where(childPhase.CLONED_FROM_PHASE_ID.eq(PHASE.ID))
+                                .and(childPhase.ENABLED.eq(true)))
                         .orderBy(PHASE.DESCRIPTION.asc())
-                        .fetch(r -> getPhaseParamWithPhase(r, 0)));
+                        .fetch(r -> getPhaseParamWithPhase(r, 0));
+        });
     }
 
     @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
@@ -2013,7 +2023,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                     .fetch(r -> getResolvablePhaseParam(phaseName, r));
             if (phaseParams.isEmpty()) {
                 return List.of(new PhaseParam(phaseId, phaseName, null, null, null, null, 1,
-                        null, 0, Collections.emptyList()));
+                        null, 0, Collections.emptyList(), null, null));
             }
             return phaseParams;
         });
@@ -2033,6 +2043,7 @@ public class DatabaseServiceImpl implements DatabaseService {
                             .set(PHASE.ENABLED, true)
                             .set(PHASE.USAGE, phase.usage())
                             .set(PHASE.MACHINE_IDS, phase.machineIds().toArray(Integer[]::new))
+                            .set(PHASE.CLONED_FROM_PHASE_ID, phase.clonedFromPhaseId())
                             .returning(PHASE.ID)
                             .fetchOne(PHASE.ID);
                     if (id == null) {
@@ -2048,6 +2059,8 @@ public class DatabaseServiceImpl implements DatabaseService {
                                 .set(PHASE_PARAM.INPUT, phaseParam.input())
                                 .set(PHASE_PARAM.CONFIG, phaseParam.paramConfig())
                                 .set(PHASE_PARAM.NAME, phaseParam.paramName())
+                                .set(PHASE_PARAM.CLONED_FROM_PHASE_PARAM_ID,
+                                        phaseParam.clonedFromPhaseParamId())
                                 .set(PHASE_PARAM.ORDER, index)
                                 .returning(PHASE_PARAM.ID)
                                 .fetchOne(PHASE_PARAM.ID);
@@ -2056,10 +2069,102 @@ public class DatabaseServiceImpl implements DatabaseService {
                                     "Failed to insert phase parameter, no ID returned");
                         }
                         params.add(new PhaseParamData(paramId, phaseParam.paramName(),
-                                phaseParam.paramConfig(), phaseParam.input(), ""));
+                                phaseParam.paramConfig(), phaseParam.input(), "",
+                                phaseParam.clonedFromPhaseParamId()));
                     }
                     return new Phase(id, phase.description(), params, 0, phase.usage(),
-                            phase.machineIds());
+                            phase.machineIds(), phase.clonedFromPhaseId());
+                }));
+    }
+
+    @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
+            backoff = @Backoff(delay = 500, multiplier = 2.0))
+    @Override
+    public Result<Phase> updatePhaseLabels(int phaseId, CreatePhase phase) {
+        return TryUtils.tryCatch(() ->
+                outerDsl.transactionResult(connection -> {
+                    DSLContext innerDsl = connection.dsl();
+
+                    int updated = innerDsl.update(PHASE)
+                            .set(PHASE.DESCRIPTION, phase.description())
+                            .where(PHASE.ID.eq(phaseId))
+                            .and(PHASE.ENABLED.eq(true))
+                            .execute();
+
+                    if (updated != 1) {
+                        throw new DataException("Failed to update phase labels: " + phaseId);
+                    }
+
+                    var existingParams = innerDsl.selectFrom(PHASE_PARAM)
+                            .where(PHASE_PARAM.PHASE_ID.eq(phaseId))
+                            .orderBy(PHASE_PARAM.ORDER.asc())
+                            .fetch();
+
+                    if (existingParams.size() != phase.params().size()) {
+                        throw new DataException(
+                                "Cannot update labels because phase parameters have changed");
+                    }
+
+                    List<PhaseParamData> params = new ArrayList<>();
+                    for (int i = 0; i < phase.params().size(); i++) {
+                        PhaseParamData requested = phase.params().get(i);
+                        var existing = existingParams.get(i);
+
+                        if (!Objects.equals(existing.getId(), requested.phaseParamId())
+                                || !Objects.equals(existing.getConfig(), requested.paramConfig())
+                                || !Objects.equals(existing.getInput(), requested.input())) {
+                            throw new DataException(
+                                    "Cannot update labels because phase parameter configuration has changed");
+                        }
+
+                        innerDsl.update(PHASE_PARAM)
+                                .set(PHASE_PARAM.NAME, requested.paramName())
+                                .where(PHASE_PARAM.ID.eq(requested.phaseParamId()))
+                                .execute();
+
+                        params.add(new PhaseParamData(requested.phaseParamId(), requested.paramName(),
+                                requested.paramConfig(), requested.input(), "",
+                                requested.clonedFromPhaseParamId()));
+                    }
+
+                    return new Phase(phaseId, phase.description(), params, 0, phase.usage(),
+                            phase.machineIds(), phase.clonedFromPhaseId());
+                }));
+    }
+
+    @Retryable(retryFor = TransientDataAccessException.class, maxAttempts = 5,
+            backoff = @Backoff(delay = 500, multiplier = 2.0))
+    @Override
+    public Result<Boolean> replacePhaseForAllProducts(int oldPhaseId, int newPhaseId) {
+        return TryUtils.tryCatch(() ->
+                outerDsl.transactionResult(connection -> {
+                    DSLContext innerDsl = connection.dsl();
+
+                    boolean oldPhaseExists = innerDsl.fetchExists(
+                            innerDsl.selectOne()
+                                    .from(PHASE)
+                                    .where(PHASE.ID.eq(oldPhaseId))
+                                    .and(PHASE.ENABLED.eq(true))
+                    );
+
+                    boolean newPhaseExists = innerDsl.fetchExists(
+                            innerDsl.selectOne()
+                                    .from(PHASE)
+                                    .where(PHASE.ID.eq(newPhaseId))
+                                    .and(PHASE.ENABLED.eq(true))
+                    );
+
+                    if (!oldPhaseExists || !newPhaseExists) {
+                        throw new DataException("Cannot replace phase " + oldPhaseId
+                                + " with phase " + newPhaseId);
+                    }
+
+                    innerDsl.update(PRODUCT_PHASE)
+                            .set(PRODUCT_PHASE.PHASE_ID, newPhaseId)
+                            .where(PRODUCT_PHASE.PHASE_ID.eq(oldPhaseId))
+                            .execute();
+
+                    return true;
                 }));
     }
 

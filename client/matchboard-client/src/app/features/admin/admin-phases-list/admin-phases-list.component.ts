@@ -141,13 +141,6 @@ export interface PhasesSelected {
               >
                 Delete Selected
               </button>
-              <button
-                type="button"
-                (click)="savePhases()"
-                [disabled]="readOnly() || !hasUnsavedChanges()"
-              >
-                Update Product
-              </button>
             </td>
           </tr>
         </tfoot>
@@ -176,6 +169,7 @@ export class AdminPhasesListComponent {
   readonly readOnly = input(false);
   readonly phaseUsageFilter = input<number | null>(null);
   readonly phasesSelected = output<PhasesSelected>();
+  readonly productPhasesChanged = output<boolean>();
 
   protected readonly isModalOpen = signal(false);
   protected readonly editablePhases = signal<JobPhase[]>([]);
@@ -235,7 +229,7 @@ export class AdminPhasesListComponent {
       }));
 
     this.editablePhases.set(phases);
-    this.hasUnsavedChanges.set(false);
+    this.setHasUnsavedChanges(false);
     this.tableExpanded.set(phases.length === 0 || this.tableExpanded());
     this.emitFilteredParams();
   }
@@ -267,7 +261,7 @@ export class AdminPhasesListComponent {
     };
 
     this.editablePhases.set([...this.editablePhases(), jobPhase]);
-    this.hasUnsavedChanges.set(true);
+    this.setHasUnsavedChanges(true);
 
     this.closeModal();
     this.emitFilteredParams();
@@ -311,24 +305,12 @@ export class AdminPhasesListComponent {
         }))
     );
 
-    this.hasUnsavedChanges.set(true);
+    this.setHasUnsavedChanges(true);
     this.emitFilteredParams();
   }
 
-  savePhases(): void {
-    if (this.readOnly()) return;
-
-    const phasesToSave = this.editablePhases().map(jp => ({
-      ...jp.phase,
-      order: jp.order
-    }));
-
-    this.productService.savePhases(this.productId(), phasesToSave)
-      .then(() => {
-        if (this.destroyed) return;
-        this.hasUnsavedChanges.set(false);
-      })
-      .catch(err => console.error('Failed to save phases', err));
+  markProductPhasesClean(): void {
+    this.setHasUnsavedChanges(false);
   }
 
   drop(event: CdkDragDrop<JobPhase[]>): void {
@@ -354,7 +336,13 @@ export class AdminPhasesListComponent {
       }));
     });
 
+    this.setHasUnsavedChanges(true);
     this.emitFilteredParams();
+  }
+
+  private setHasUnsavedChanges(value: boolean): void {
+    this.hasUnsavedChanges.set(value);
+    this.productPhasesChanged.emit(value);
   }
 
   private emitFilteredParams(): void {

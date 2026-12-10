@@ -79,6 +79,10 @@ public interface DatabaseService {
 
     Result<Phase> createPhase(CreatePhase phase);
 
+    Result<Phase> updatePhaseLabels(int phaseId, CreatePhase phase);
+
+    Result<Boolean> replacePhaseForAllProducts(int oldPhaseId, int newPhaseId);
+
     Result<List<Customer>> getCustomers();
 
     Result<List<Carrier>> getCarriers();

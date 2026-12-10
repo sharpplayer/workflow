@@ -325,6 +325,7 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
                 machineIds: part.machineIds ?? [],
                 packSize: part.packSize
             },
+            phaseUpdateScope: null,
             params,
             phases: (part.phases ?? []).map((phase): JobPhase => ({
                 phase: {
@@ -406,6 +407,7 @@ export class AdminJobsComponent implements OnInit, AfterViewInit {
             clientId: originalPart?.clientId ?? this.createId(),
             mode: save.mode,
             product: save.product,
+            phaseUpdateScope: save.phaseUpdateScope,
             params: save.params,
             phases: save.phases,
             paramMap,
